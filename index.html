@@ -38,6 +38,14 @@
 <main id="main" class="wrap">
   <p class="lead">Xử lý cục bộ trên trình duyệt, không tải file lên mạng. Chỉ gỡ khóa chỉnh sửa trên file bạn có quyền quản lý.</p>
 
+  <div class="tabs" role="tablist" aria-label="Khu vực làm việc">
+    <button id="tab-unlock-btn" class="tab-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="tab-unlock">Gỡ khóa &amp; Sheet ẩn</button>
+    <button id="tab-inspect-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-inspect">Soi dung lượng</button>
+    <button id="tab-media-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-media">Trích xuất ảnh</button>
+  </div>
+
+  <div id="tab-unlock" class="tab-panel" role="tabpanel" aria-labelledby="tab-unlock-btn">
+
   <div class="mode-switch" role="tablist" aria-label="Chế độ xử lý">
     <button id="mode-single" class="mode-btn is-active" type="button" role="tab" aria-selected="true">1 file</button>
     <button id="mode-batch" class="mode-btn" type="button" role="tab" aria-selected="false">Hàng loạt (.zip)</button>
@@ -141,6 +149,8 @@
       <button id="download-decrypted-btn" class="btn btn-primary is-hidden" type="button">Tải file đã gỡ mật khẩu mở</button>
       <button id="unlock-btn" class="btn btn-primary" type="button" disabled>Gỡ khóa đã chọn &amp; tải file</button>
       <button id="reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
+      <button id="to-inspect-btn" class="btn btn-ghost is-hidden" type="button">Soi dung lượng file này</button>
+      <button id="to-media-btn" class="btn btn-ghost is-hidden" type="button">Trích xuất ảnh từ file này</button>
     </div>
 
     <p id="summary" class="alert alert-ok is-hidden" role="status"></p>
@@ -200,6 +210,96 @@
       <p id="batch-summary" class="alert alert-ok is-hidden" role="status"></p>
     </section>
   </div>
+  </div>
+
+  <div id="tab-inspect" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-inspect-btn">
+    <section class="card" aria-labelledby="inspect-title">
+      <h2 id="inspect-title" class="card-title">Soi dung lượng tài liệu</h2>
+      <p class="note">Xem tài liệu OOXML nặng ở đâu: nhóm thành phần, 15 entry nặng nhất và gợi ý xử lý. Toàn bộ phân tích chạy cục bộ trong RAM.</p>
+
+      <div id="inspect-dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="inspect-hint">
+        <img class="drop-icon" src="./icons/icon.svg" alt="" width="44" height="44">
+        <p class="drop-main">Kéo thả file vào đây hoặc bấm để chọn</p>
+        <p id="inspect-hint" class="drop-hint">Hỗ trợ: .xlsx, .xlsm, .docx, .docm, .pptx, .pptm</p>
+        <input id="inspect-file-input" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm">
+      </div>
+
+      <p id="inspect-error" class="alert alert-error is-hidden" role="alert"></p>
+      <button id="inspect-to-unlock-btn" class="btn btn-primary is-hidden" type="button">Chuyển sang tab Gỡ khóa &amp; Sheet ẩn</button>
+
+      <div id="inspect-result" class="is-hidden">
+        <dl class="file-meta">
+          <div class="file-meta-row">
+            <dt>Tên file</dt>
+            <dd id="inspect-name">—</dd>
+          </div>
+          <div class="file-meta-row">
+            <dt>Tổng entry</dt>
+            <dd id="inspect-entries">—</dd>
+          </div>
+          <div class="file-meta-row">
+            <dt>Dung lượng nén</dt>
+            <dd id="inspect-compressed">—</dd>
+          </div>
+          <div class="file-meta-row">
+            <dt>Giải nén thực tế</dt>
+            <dd id="inspect-uncompressed">—</dd>
+          </div>
+          <div class="file-meta-row">
+            <dt>Tỉ lệ nén</dt>
+            <dd id="inspect-ratio">—</dd>
+          </div>
+        </dl>
+
+        <h3 class="sub-title">Nhóm thành phần</h3>
+        <ul id="inspect-groups" class="breakdown"></ul>
+
+        <h3 class="sub-title">Top 15 entry nặng nhất</h3>
+        <ul id="inspect-top" class="breakdown"></ul>
+
+        <h3 class="sub-title">Gợi ý</h3>
+        <ul id="inspect-suggestions" class="tips"></ul>
+
+        <div class="actions">
+          <button id="inspect-reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="tab-media" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-media-btn">
+    <section class="card" aria-labelledby="media-title">
+      <h2 id="media-title" class="card-title">Trích xuất ảnh gốc</h2>
+      <p class="note">Liệt kê và tải ảnh gốc trong thư mục media/ của tài liệu. Chỉ xem trước các định dạng an toàn (png, jpg, jpeg, gif, webp, bmp); các định dạng khác vẫn tải được bình thường.</p>
+
+      <div id="media-dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="media-hint">
+        <img class="drop-icon" src="./icons/icon.svg" alt="" width="44" height="44">
+        <p class="drop-main">Kéo thả file vào đây hoặc bấm để chọn</p>
+        <p id="media-hint" class="drop-hint">Hỗ trợ: .xlsx, .xlsm, .docx, .docm, .pptx, .pptm</p>
+        <input id="media-file-input" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm">
+      </div>
+
+      <p id="media-error" class="alert alert-error is-hidden" role="alert"></p>
+      <button id="media-to-unlock-btn" class="btn btn-primary is-hidden" type="button">Chuyển sang tab Gỡ khóa &amp; Sheet ẩn</button>
+
+      <p id="media-empty" class="note is-hidden">File này không có ảnh nhúng nào.</p>
+
+      <div id="media-toolbar" class="toolbar is-hidden">
+        <span id="media-count" class="toolbar-count"></span>
+        <button id="media-select-all" class="link-btn" type="button">Chọn tất cả</button>
+        <button id="media-select-none" class="link-btn" type="button">Bỏ chọn</button>
+      </div>
+
+      <ul id="media-list" class="media-list"></ul>
+
+      <div class="actions">
+        <button id="media-download-zip-btn" class="btn btn-primary" type="button" disabled>Tải ảnh đã chọn (.zip)</button>
+        <button id="media-reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
+      </div>
+
+      <p id="media-summary" class="alert alert-ok is-hidden" role="status"></p>
+    </section>
+  </div>
 </main>
 
 <footer class="site-footer">
@@ -220,6 +320,7 @@
 <script src="./vendor/jszip.min.js"></script>
 <script src="./js/cfb-reader.js"></script>
 <script src="./js/office-crypto.js"></script>
+<script src="./js/office-inspect.js"></script>
 <script src="./js/office-unlock.js"></script>
 <script src="./js/app.js"></script>
 </body>

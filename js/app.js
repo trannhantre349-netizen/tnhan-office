@@ -9,8 +9,10 @@
   var U = window.OfficeUnlock;
   var CFB = window.CfbReader;
   var Crypto = window.OfficeCrypto;
+  var Inspect = window.OfficeInspect;
   var ACCEPTED = ['xlsx', 'xlsm', 'docx', 'docm', 'pptx', 'pptm'];
   var LEGACY_STREAMS = ['Workbook', 'Book', 'WordDocument', 'PowerPoint Document'];
+  var ENCRYPT_TAB_MSG = 'File này đặt mật khẩu mở file — hãy chuyển sang tab "Gỡ khóa & Sheet ẩn" và nhập mật khẩu gốc để xử lý.';
   var KIND_LABEL = { excel: 'Excel', word: 'Word', powerpoint: 'PowerPoint' };
   var THEME_KEY = 'tnhan-office-theme';
   var THEMES = ['auto', 'light', 'dark'];
@@ -68,7 +70,42 @@
     batchCancelBtn: document.getElementById('batch-cancel-btn'),
     batchClearBtn: document.getElementById('batch-clear-btn'),
     batchResetBtn: document.getElementById('batch-reset-btn'),
-    batchSummary: document.getElementById('batch-summary')
+    batchSummary: document.getElementById('batch-summary'),
+    tabUnlockBtn: document.getElementById('tab-unlock-btn'),
+    tabInspectBtn: document.getElementById('tab-inspect-btn'),
+    tabMediaBtn: document.getElementById('tab-media-btn'),
+    tabUnlock: document.getElementById('tab-unlock'),
+    tabInspect: document.getElementById('tab-inspect'),
+    tabMedia: document.getElementById('tab-media'),
+    toInspectBtn: document.getElementById('to-inspect-btn'),
+    toMediaBtn: document.getElementById('to-media-btn'),
+    inspectDropzone: document.getElementById('inspect-dropzone'),
+    inspectFileInput: document.getElementById('inspect-file-input'),
+    inspectError: document.getElementById('inspect-error'),
+    inspectToUnlockBtn: document.getElementById('inspect-to-unlock-btn'),
+    inspectResult: document.getElementById('inspect-result'),
+    inspectName: document.getElementById('inspect-name'),
+    inspectEntries: document.getElementById('inspect-entries'),
+    inspectCompressed: document.getElementById('inspect-compressed'),
+    inspectUncompressed: document.getElementById('inspect-uncompressed'),
+    inspectRatio: document.getElementById('inspect-ratio'),
+    inspectGroups: document.getElementById('inspect-groups'),
+    inspectTop: document.getElementById('inspect-top'),
+    inspectSuggestions: document.getElementById('inspect-suggestions'),
+    inspectResetBtn: document.getElementById('inspect-reset-btn'),
+    mediaDropzone: document.getElementById('media-dropzone'),
+    mediaFileInput: document.getElementById('media-file-input'),
+    mediaError: document.getElementById('media-error'),
+    mediaToUnlockBtn: document.getElementById('media-to-unlock-btn'),
+    mediaEmpty: document.getElementById('media-empty'),
+    mediaToolbar: document.getElementById('media-toolbar'),
+    mediaCount: document.getElementById('media-count'),
+    mediaSelectAll: document.getElementById('media-select-all'),
+    mediaSelectNone: document.getElementById('media-select-none'),
+    mediaList: document.getElementById('media-list'),
+    mediaDownloadZipBtn: document.getElementById('media-download-zip-btn'),
+    mediaResetBtn: document.getElementById('media-reset-btn'),
+    mediaSummary: document.getElementById('media-summary')
   };
 
   var state = {
@@ -89,6 +126,7 @@
     processing: 'Đang xử lý',
     done: 'Xong',
     noprotect: 'Không có khóa',
+    password: 'Cần mật khẩu',
     error: 'Lỗi'
   };
 
@@ -107,7 +145,9 @@
     INVALID: 'Không phải tài liệu Office OOXML hợp lệ.',
     EMPTY: 'File rỗng hoặc không đọc được nội dung.',
     UNLOCK_FAILED: 'Không gỡ được khóa nào trên file này.',
-    NO_ZIP_LIB: 'Thiếu thư viện JSZip để đọc file nén.'
+    NO_ZIP_LIB: 'Thiếu thư viện JSZip để đọc file nén.',
+    ENCRYPTED: 'File có mật khẩu mở — chuyển sang chế độ 1 file để nhập mật khẩu.',
+    LEGACY: 'Định dạng Office cũ (.xls/.doc/.ppt) — hãy Save As sang .xlsx/.docx/.pptx.'
   };
 
   var CRYPTO_ERROR = {
@@ -123,6 +163,27 @@
     running: false,
     controller: null,
     seq: 0
+  };
+
+  var tabs = { active: 'unlock' };
+
+  var inspectState = {
+    file: null,
+    buffer: null,
+    pendingFile: null,
+    loaded: false,
+    busy: false
+  };
+
+  var mediaState = {
+    file: null,
+    buffer: null,
+    pendingFile: null,
+    items: [],
+    selected: {},
+    urls: [],
+    loaded: false,
+    busy: false
   };
 
   var toastTimer = null;
@@ -300,6 +361,8 @@
     setText(dom.outputExt, '.' + ext);
     setText(dom.macroWarning, U.MESSAGES.MACRO);
     show(dom.macroWarning, !!analysis.hasMacro);
+    show(dom.toInspectBtn, true);
+    show(dom.toMediaBtn, true);
     show(dom.resultCard, true);
   }
 
@@ -308,6 +371,8 @@
   function clearResult() {
     releaseUrls();
     stopWorker();
+    resetInspect();
+    resetMedia();
     state.file = null;
     state.buffer = null;
     state.analysis = null;
@@ -323,6 +388,8 @@
     show(dom.summary, false);
     show(dom.macroWarning, false);
     show(dom.downloadDecryptedBtn, false);
+    show(dom.toInspectBtn, false);
+    show(dom.toMediaBtn, false);
     show(dom.decryptCard, false);
     show(dom.decryptProgress, false);
     show(dom.decryptError, false);
@@ -392,20 +459,21 @@
     }
   }
 
-  function routeOle2(buffer, file, ext) {
+  /**
+   * Phân loại file OLE2/CFB: file có mật khẩu mở (EncryptionInfo + EncryptedPackage),
+   * định dạng Office cũ (.xls/.doc/.ppt) hay container không được hỗ trợ.
+   * Trả kèm thông báo tiếng Việt tương ứng và luồng mã hoá khi có.
+   */
+  function classifyOle2(buffer) {
     if (!CFB || !Crypto) {
-      showError('Thiếu mô-đun đọc file mã hoá. Hãy tải lại trang.');
-      showToast('Thiếu mô-đun xử lý file mã hoá.', true);
-      return;
+      return { kind: 'other', supported: false, message: 'Thiếu mô-đun đọc file mã hoá. Hãy tải lại trang.' };
     }
 
     var cfb;
     try {
       cfb = CFB.open(new Uint8Array(buffer));
     } catch (err) {
-      showError('Không đọc được cấu trúc file OLE2 (có thể bị hỏng).');
-      showToast('File OLE2 không hợp lệ.', true);
-      return;
+      return { kind: 'broken', supported: false, message: 'Không đọc được cấu trúc file OLE2 (có thể bị hỏng).' };
     }
 
     if (cfb.hasStream('EncryptionInfo') && cfb.hasStream('EncryptedPackage')) {
@@ -415,30 +483,41 @@
         infoBytes = cfb.readStream('EncryptionInfo');
         pkgBytes = cfb.readStream('EncryptedPackage');
       } catch (err) {
-        showError('Không đọc được dữ liệu mã hoá của file.');
-        showToast('Không đọc được dữ liệu mã hoá.', true);
-        return;
+        return { kind: 'encrypted', supported: false, message: 'Không đọc được dữ liệu mã hoá của file.' };
       }
       var desc = Crypto.describeEncryption(infoBytes);
-      if (!desc.supported) {
-        showError('File dùng kiểu mã hoá chưa được hỗ trợ (chỉ hỗ trợ Agile và Standard của Office 2007).');
-        showToast('Kiểu mã hoá chưa được hỗ trợ.', true);
-        return;
-      }
-      showDecryptPanel(infoBytes, pkgBytes);
-      return;
+      return {
+        kind: 'encrypted',
+        supported: !!desc.supported,
+        infoBytes: infoBytes,
+        pkgBytes: pkgBytes,
+        message: desc.supported
+          ? ENCRYPT_TAB_MSG
+          : 'File dùng kiểu mã hoá chưa được hỗ trợ (chỉ hỗ trợ Agile và Standard của Office 2007).'
+      };
     }
 
     for (var i = 0; i < LEGACY_STREAMS.length; i++) {
       if (cfb.hasStream(LEGACY_STREAMS[i])) {
-        showError('Đây là định dạng Office cũ (.xls/.doc/.ppt) — hãy mở bằng Office/LibreOffice rồi Save As sang .xlsx/.docx/.pptx để xử lý.');
-        showToast('Định dạng cũ .xls/.doc/.ppt không được hỗ trợ.', true);
-        return;
+        return {
+          kind: 'legacy',
+          supported: false,
+          message: 'Đây là định dạng Office cũ (.xls/.doc/.ppt) — hãy mở bằng Office/LibreOffice rồi Save As sang .xlsx/.docx/.pptx để xử lý.'
+        };
       }
     }
 
-    showError('File OLE2 không thuộc định dạng Office được hỗ trợ.');
-    showToast('File OLE2 không được hỗ trợ.', true);
+    return { kind: 'other', supported: false, message: 'File OLE2 không thuộc định dạng Office được hỗ trợ.' };
+  }
+
+  function routeOle2(buffer) {
+    var cls = classifyOle2(buffer);
+    if (cls.kind === 'encrypted' && cls.supported && cls.infoBytes && cls.pkgBytes) {
+      showDecryptPanel(cls.infoBytes, cls.pkgBytes);
+      return;
+    }
+    showError(cls.message);
+    showToast(cls.message, true);
   }
 
   function handleDecryptError(code) {
@@ -607,7 +686,7 @@
     file.arrayBuffer().then(function (buffer) {
       state.buffer = buffer;
       if (U.sniff(new Uint8Array(buffer)) === 'ole2') {
-        routeOle2(buffer, file, ext);
+        routeOle2(buffer);
         return null;
       }
       return U.analyze(buffer).then(function (analysis) {
@@ -895,6 +974,20 @@
       return item.file.arrayBuffer();
     }).then(function (buffer) {
       if (signal.aborted) throw makeAbortError();
+      if (U.sniff(new Uint8Array(buffer)) === 'ole2') {
+        var cls = classifyOle2(buffer);
+        if (cls.kind === 'encrypted' && cls.supported) {
+          item.status = 'password';
+          item.note = SHORT_ERROR.ENCRYPTED;
+        } else if (cls.kind === 'legacy') {
+          item.status = 'error';
+          item.note = SHORT_ERROR.LEGACY;
+        } else {
+          item.status = 'error';
+          item.note = cls.message;
+        }
+        return null;
+      }
       return U.analyze(buffer).then(function (analysis) {
         item.hasMacro = !!analysis.hasMacro;
         var ids = buildBatchIds(analysis, options);
@@ -956,12 +1049,17 @@
     var noProtect = 0;
     var errors = 0;
     var macro = 0;
+    var locked = 0;
     items.forEach(function (item) {
       if (item.status === 'noprotect') noProtect++;
       else if (item.status === 'error') errors++;
+      else if (item.status === 'password') locked++;
       if (item.hasMacro) macro++;
     });
     var text = doneCount + ' file đã gỡ khóa · ' + noProtect + ' không có khóa · ' + errors + ' lỗi.';
+    if (locked) {
+      text += ' ' + locked + ' file có mật khẩu mở — chuyển sang chế độ 1 file để nhập mật khẩu.';
+    }
     if (doneCount) text += ' File tải về: office-mo-khoa-hang-loat.zip.';
     if (macro) {
       text += ' Lưu ý: ' + macro + ' file trong đợt có chứa macro (VBA) — công cụ giữ nguyên macro, chỉ mở file từ nguồn bạn tin cậy.';
@@ -1120,6 +1218,502 @@
     renderQueue();
   }
 
+  /* -------------------- Tab: Soi dung lượng & Trích xuất ảnh ------------- */
+
+  function toggleTabButton(button, active) {
+    if (!button) return;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', active ? 'true' : 'false');
+  }
+
+  function setTab(tab) {
+    if (tab !== 'inspect' && tab !== 'media') tab = 'unlock';
+    var previous = tabs.active;
+    tabs.active = tab;
+    if (previous === 'media' && tab !== 'media') releaseMediaUrls();
+
+    var isUnlock = tab === 'unlock';
+    var isInspect = tab === 'inspect';
+    var isMedia = tab === 'media';
+
+    show(dom.tabUnlock, isUnlock);
+    show(dom.tabInspect, isInspect);
+    show(dom.tabMedia, isMedia);
+
+    toggleTabButton(dom.tabUnlockBtn, isUnlock);
+    toggleTabButton(dom.tabInspectBtn, isInspect);
+    toggleTabButton(dom.tabMediaBtn, isMedia);
+
+    if (isMedia && mediaState.loaded) renderMediaList();
+  }
+
+  function bindFileDropzone(dropzone, input, onFile) {
+    if (!dropzone || !input) return;
+
+    dropzone.addEventListener('click', function () { input.click(); });
+    dropzone.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+        event.preventDefault();
+        input.click();
+      }
+    });
+    input.addEventListener('change', function () {
+      var files = input.files;
+      if (files && files.length) onFile(files[0]);
+    });
+
+    ['dragenter', 'dragover'].forEach(function (type) {
+      dropzone.addEventListener(type, function (event) {
+        event.preventDefault();
+        dropzone.classList.add('is-dragover');
+      });
+    });
+    ['dragleave', 'dragend'].forEach(function (type) {
+      dropzone.addEventListener(type, function () {
+        dropzone.classList.remove('is-dragover');
+      });
+    });
+    dropzone.addEventListener('drop', function (event) {
+      event.preventDefault();
+      dropzone.classList.remove('is-dragover');
+      var dt = event.dataTransfer;
+      if (dt && dt.files && dt.files.length) onFile(dt.files[0]);
+    });
+  }
+
+  function makeBarItem(labelText, valueText, percent, isWarn) {
+    var item = document.createElement('li');
+    item.className = 'breakdown-item';
+    if (isWarn) item.classList.add('is-warn');
+
+    var head = document.createElement('div');
+    head.className = 'breakdown-head';
+
+    var label = document.createElement('span');
+    label.className = 'breakdown-label';
+    label.textContent = labelText;
+
+    var value = document.createElement('span');
+    value.className = 'breakdown-value';
+    value.textContent = valueText;
+
+    head.appendChild(label);
+    head.appendChild(value);
+
+    var bar = document.createElement('progress');
+    bar.className = 'breakdown-bar';
+    bar.max = 100;
+    bar.value = Math.max(0, Math.min(100, percent || 0));
+
+    item.appendChild(head);
+    item.appendChild(bar);
+    return item;
+  }
+
+  function appendBreakdownEmpty(list, text) {
+    var empty = document.createElement('li');
+    empty.className = 'breakdown-empty';
+    empty.textContent = text;
+    list.appendChild(empty);
+  }
+
+  /* --------------------------- Soi dung lượng ---------------------------- */
+
+  function showInspectError(message) {
+    setText(dom.inspectError, message || '');
+    show(dom.inspectError, !!message);
+  }
+
+  function resetInspect() {
+    inspectState.file = null;
+    inspectState.buffer = null;
+    inspectState.pendingFile = null;
+    inspectState.loaded = false;
+    inspectState.busy = false;
+    if (dom.inspectFileInput) dom.inspectFileInput.value = '';
+    showInspectError('');
+    show(dom.inspectToUnlockBtn, false);
+    show(dom.inspectResult, false);
+    if (dom.inspectGroups) dom.inspectGroups.textContent = '';
+    if (dom.inspectTop) dom.inspectTop.textContent = '';
+    if (dom.inspectSuggestions) dom.inspectSuggestions.textContent = '';
+    setText(dom.inspectName, '—');
+    setText(dom.inspectEntries, '—');
+    setText(dom.inspectCompressed, '—');
+    setText(dom.inspectUncompressed, '—');
+    setText(dom.inspectRatio, '—');
+  }
+
+  function renderInspect(file, info) {
+    setText(dom.inspectName, file ? file.name : '—');
+    setText(dom.inspectEntries, info.entryCount + ' entry (' + info.fileCount + ' tệp)');
+    setText(dom.inspectCompressed, formatBytes(info.totalCompressed));
+    setText(dom.inspectUncompressed, formatBytes(info.totalUncompressed));
+    setText(dom.inspectRatio, info.ratioPct + '%');
+
+    dom.inspectGroups.textContent = '';
+    if (!info.groups.length) {
+      appendBreakdownEmpty(dom.inspectGroups, 'Không có thành phần nào để phân nhóm.');
+    } else {
+      info.groups.forEach(function (group) {
+        var valueText = formatBytes(group.size) + ' · ' + group.percent + '% · ' + group.count + ' tệp';
+        dom.inspectGroups.appendChild(makeBarItem(group.label, valueText, group.percent, group.key === 'macro'));
+      });
+    }
+
+    dom.inspectTop.textContent = '';
+    if (!info.top.length) {
+      appendBreakdownEmpty(dom.inspectTop, 'Không có entry nào.');
+    } else {
+      info.top.forEach(function (entry) {
+        var isMacro = /vbaproject\.bin$/i.test(entry.path);
+        var valueText = formatBytes(entry.uncompressed) + ' (nén ' + formatBytes(entry.compressed) + ') · ' + entry.percent + '%';
+        dom.inspectTop.appendChild(makeBarItem(entry.path, valueText, entry.percent, isMacro));
+      });
+    }
+
+    dom.inspectSuggestions.textContent = '';
+    info.suggestions.forEach(function (text) {
+      var li = document.createElement('li');
+      li.textContent = text;
+      dom.inspectSuggestions.appendChild(li);
+    });
+
+    show(dom.inspectResult, true);
+  }
+
+  function runInspect(file, buffer) {
+    inspectState.file = file;
+    inspectState.buffer = buffer;
+    inspectState.busy = true;
+    showInspectError('');
+    show(dom.inspectToUnlockBtn, false);
+    show(dom.inspectResult, false);
+
+    return Inspect.inspectOffice(buffer).then(function (info) {
+      inspectState.busy = false;
+      inspectState.loaded = true;
+      renderInspect(file, info);
+    }).catch(function (err) {
+      inspectState.busy = false;
+      var message = err && err.message ? err.message : 'Không soi được file này.';
+      showInspectError(message);
+      showToast(message, true);
+    });
+  }
+
+  function handleInspectFile(file) {
+    if (!file) return;
+    if (!Inspect) {
+      showInspectError('Không nạp được mô-đun soi dung lượng. Hãy tải lại trang.');
+      return;
+    }
+
+    var ext = U.extensionOf(file.name);
+    if (ACCEPTED.indexOf(ext) === -1) {
+      resetInspect();
+      showInspectError('Chỉ hỗ trợ file .xlsx, .xlsm, .docx, .docm, .pptx hoặc .pptm.');
+      showToast('Định dạng file không được hỗ trợ.', true);
+      return;
+    }
+
+    resetInspect();
+    inspectState.pendingFile = file;
+
+    file.arrayBuffer().then(function (buffer) {
+      if (U.sniff(new Uint8Array(buffer)) === 'ole2') {
+        var cls = classifyOle2(buffer);
+        showInspectError(cls.message);
+        if (cls.kind === 'encrypted') show(dom.inspectToUnlockBtn, true);
+        showToast(cls.message, true);
+        return null;
+      }
+      return runInspect(file, buffer);
+    }).catch(function (err) {
+      var message = err && err.message ? err.message : 'Không đọc được file.';
+      showInspectError(message);
+      showToast(message, true);
+    });
+  }
+
+  /* --------------------------- Trích xuất ảnh ---------------------------- */
+
+  function releaseMediaUrls() {
+    for (var i = 0; i < mediaState.urls.length; i++) {
+      try { URL.revokeObjectURL(mediaState.urls[i]); } catch (err) { /* bỏ qua */ }
+    }
+    mediaState.urls = [];
+  }
+
+  function selectedMediaPaths() {
+    var paths = [];
+    mediaState.items.forEach(function (item) {
+      if (mediaState.selected[item.path]) paths.push(item.path);
+    });
+    return paths;
+  }
+
+  function updateMediaButtons() {
+    var total = mediaState.items.length;
+    var chosen = selectedMediaPaths().length;
+    if (dom.mediaDownloadZipBtn) dom.mediaDownloadZipBtn.disabled = chosen === 0;
+    setText(dom.mediaCount, total ? 'Đã chọn ' + chosen + '/' + total + ' ảnh' : '');
+  }
+
+  function resetMedia() {
+    releaseMediaUrls();
+    mediaState.file = null;
+    mediaState.buffer = null;
+    mediaState.pendingFile = null;
+    mediaState.items = [];
+    mediaState.selected = {};
+    mediaState.loaded = false;
+    mediaState.busy = false;
+    if (dom.mediaFileInput) dom.mediaFileInput.value = '';
+    setText(dom.mediaError, '');
+    show(dom.mediaError, false);
+    show(dom.mediaToUnlockBtn, false);
+    show(dom.mediaEmpty, false);
+    show(dom.mediaToolbar, false);
+    if (dom.mediaList) dom.mediaList.textContent = '';
+    setText(dom.mediaSummary, '');
+    show(dom.mediaSummary, false);
+    updateMediaButtons();
+  }
+
+  function renderMediaList() {
+    if (!dom.mediaList) return;
+    releaseMediaUrls();
+    dom.mediaList.textContent = '';
+
+    var items = mediaState.items;
+    show(dom.mediaEmpty, items.length === 0);
+    show(dom.mediaToolbar, items.length > 0);
+
+    items.forEach(function (item) {
+      var li = document.createElement('li');
+      li.className = 'media-item';
+
+      var check = document.createElement('input');
+      check.className = 'media-check';
+      check.type = 'checkbox';
+      check.checked = !!mediaState.selected[item.path];
+      check.setAttribute('aria-label', 'Chọn ảnh ' + item.name);
+      check.addEventListener('change', function () {
+        mediaState.selected[item.path] = check.checked;
+        updateMediaButtons();
+      });
+
+      var thumb = document.createElement('div');
+      thumb.className = 'media-thumb';
+      if (item.previewable) {
+        var url = URL.createObjectURL(item.blob);
+        mediaState.urls.push(url);
+        var img = document.createElement('img');
+        img.className = 'media-thumb-img';
+        img.src = url;
+        img.alt = item.name;
+        img.loading = 'lazy';
+        thumb.appendChild(img);
+      } else {
+        var none = document.createElement('span');
+        none.className = 'media-thumb-none';
+        none.textContent = (item.ext || '?').toUpperCase();
+        thumb.appendChild(none);
+      }
+
+      var body = document.createElement('div');
+      body.className = 'media-body';
+
+      var name = document.createElement('p');
+      name.className = 'media-name';
+      name.textContent = item.name;
+
+      var meta = document.createElement('p');
+      meta.className = 'media-meta';
+      meta.textContent = formatBytes(item.size) + ' · ' + item.path;
+
+      body.appendChild(name);
+      body.appendChild(meta);
+      if (!item.previewable) {
+        var badge = document.createElement('span');
+        badge.className = 'media-badge';
+        badge.textContent = 'Không xem trước được — vẫn tải bình thường';
+        body.appendChild(badge);
+      }
+
+      var download = document.createElement('button');
+      download.className = 'media-download';
+      download.type = 'button';
+      download.textContent = 'Tải';
+      download.setAttribute('aria-label', 'Tải ảnh ' + item.name);
+      download.addEventListener('click', function () { downloadSingleMedia(item); });
+
+      li.appendChild(check);
+      li.appendChild(thumb);
+      li.appendChild(body);
+      li.appendChild(download);
+      dom.mediaList.appendChild(li);
+    });
+
+    updateMediaButtons();
+  }
+
+  function setAllMedia(checked) {
+    mediaState.items.forEach(function (item) { mediaState.selected[item.path] = checked; });
+    if (dom.mediaList) {
+      var boxes = dom.mediaList.querySelectorAll('input[type="checkbox"]');
+      for (var i = 0; i < boxes.length; i++) boxes[i].checked = checked;
+    }
+    updateMediaButtons();
+  }
+
+  function downloadSingleMedia(item) {
+    triggerDownload(item.blob, item.name);
+    showToast('Đã tải ảnh ' + item.name);
+  }
+
+  function downloadMediaZip() {
+    if (!Inspect || mediaState.busy) return;
+    var paths = selectedMediaPaths();
+    if (!paths.length) {
+      showToast('Hãy chọn ít nhất một ảnh để tải.', true);
+      return;
+    }
+
+    var base = mediaState.file ? String(mediaState.file.name).replace(/\.[A-Za-z0-9]+$/, '') : 'file';
+    if (!base) base = 'file';
+    var zipName = base + '-anh-goc.zip';
+
+    Inspect.exportMediaZip(mediaState.items, paths).then(function (blob) {
+      triggerDownload(blob, zipName);
+      setText(dom.mediaSummary, 'Đã tải ' + paths.length + ' ảnh gốc vào ' + zipName + '.');
+      show(dom.mediaSummary, true);
+      showToast('Đã tạo ' + zipName);
+    }).catch(function (err) {
+      var message = err && err.message ? err.message : 'Không đóng gói được ảnh.';
+      showToast(message, true);
+    });
+  }
+
+  function runMedia(file, buffer) {
+    mediaState.file = file;
+    mediaState.buffer = buffer;
+    mediaState.busy = true;
+    setText(dom.mediaError, '');
+    show(dom.mediaError, false);
+    show(dom.mediaToUnlockBtn, false);
+    show(dom.mediaEmpty, false);
+    show(dom.mediaToolbar, false);
+    setText(dom.mediaSummary, '');
+    show(dom.mediaSummary, false);
+    if (dom.mediaList) dom.mediaList.textContent = '';
+
+    return Inspect.listMedia(buffer).then(function (result) {
+      mediaState.busy = false;
+      mediaState.loaded = true;
+      mediaState.items = result.items;
+      mediaState.selected = {};
+      result.items.forEach(function (item) { mediaState.selected[item.path] = true; });
+      renderMediaList();
+    }).catch(function (err) {
+      mediaState.busy = false;
+      var message = err && err.message ? err.message : 'Không đọc được ảnh trong file.';
+      setText(dom.mediaError, message);
+      show(dom.mediaError, true);
+      showToast(message, true);
+    });
+  }
+
+  function handleMediaFile(file) {
+    if (!file) return;
+    if (!Inspect) {
+      setText(dom.mediaError, 'Không nạp được mô-đun trích xuất ảnh. Hãy tải lại trang.');
+      show(dom.mediaError, true);
+      return;
+    }
+
+    var ext = U.extensionOf(file.name);
+    if (ACCEPTED.indexOf(ext) === -1) {
+      resetMedia();
+      setText(dom.mediaError, 'Chỉ hỗ trợ file .xlsx, .xlsm, .docx, .docm, .pptx hoặc .pptm.');
+      show(dom.mediaError, true);
+      showToast('Định dạng file không được hỗ trợ.', true);
+      return;
+    }
+
+    resetMedia();
+    mediaState.pendingFile = file;
+
+    file.arrayBuffer().then(function (buffer) {
+      if (U.sniff(new Uint8Array(buffer)) === 'ole2') {
+        var cls = classifyOle2(buffer);
+        setText(dom.mediaError, cls.message);
+        show(dom.mediaError, true);
+        if (cls.kind === 'encrypted') show(dom.mediaToUnlockBtn, true);
+        showToast(cls.message, true);
+        return null;
+      }
+      return runMedia(file, buffer);
+    }).catch(function (err) {
+      var message = err && err.message ? err.message : 'Không đọc được file.';
+      setText(dom.mediaError, message);
+      show(dom.mediaError, true);
+      showToast(message, true);
+    });
+  }
+
+  function bindTabs() {
+    if (dom.tabUnlockBtn) dom.tabUnlockBtn.addEventListener('click', function () { setTab('unlock'); });
+    if (dom.tabInspectBtn) dom.tabInspectBtn.addEventListener('click', function () { setTab('inspect'); });
+    if (dom.tabMediaBtn) dom.tabMediaBtn.addEventListener('click', function () { setTab('media'); });
+
+    if (dom.toInspectBtn) dom.toInspectBtn.addEventListener('click', function () {
+      if (!state.buffer || !Inspect) return;
+      setTab('inspect');
+      runInspect(state.file, state.buffer);
+    });
+    if (dom.toMediaBtn) dom.toMediaBtn.addEventListener('click', function () {
+      if (!state.buffer || !Inspect) return;
+      setTab('media');
+      runMedia(state.file, state.buffer);
+    });
+
+    if (dom.inspectToUnlockBtn) dom.inspectToUnlockBtn.addEventListener('click', function () {
+      var file = inspectState.pendingFile;
+      setTab('unlock');
+      if (file) handleFile(file);
+    });
+    if (dom.mediaToUnlockBtn) dom.mediaToUnlockBtn.addEventListener('click', function () {
+      var file = mediaState.pendingFile;
+      setTab('unlock');
+      if (file) handleFile(file);
+    });
+  }
+
+  function bindInspect() {
+    bindFileDropzone(dom.inspectDropzone, dom.inspectFileInput, handleInspectFile);
+    if (dom.inspectResetBtn) {
+      dom.inspectResetBtn.addEventListener('click', function () {
+        resetInspect();
+        showToast('Đã làm mới khu vực soi dung lượng.');
+      });
+    }
+  }
+
+  function bindMedia() {
+    bindFileDropzone(dom.mediaDropzone, dom.mediaFileInput, handleMediaFile);
+    if (dom.mediaSelectAll) dom.mediaSelectAll.addEventListener('click', function () { setAllMedia(true); });
+    if (dom.mediaSelectNone) dom.mediaSelectNone.addEventListener('click', function () { setAllMedia(false); });
+    if (dom.mediaDownloadZipBtn) dom.mediaDownloadZipBtn.addEventListener('click', downloadMediaZip);
+    if (dom.mediaResetBtn) {
+      dom.mediaResetBtn.addEventListener('click', function () {
+        resetMedia();
+        showToast('Đã làm mới khu vực trích xuất ảnh.');
+      });
+    }
+  }
+
   /* ------------------------------- Sự kiện ------------------------------ */
 
   function bindDropzone() {
@@ -1209,6 +1803,10 @@
     bindDropzone();
     bindButtons();
     bindBatch();
+    bindTabs();
+    bindInspect();
+    bindMedia();
+    setTab('unlock');
     updateUnlockState();
     registerServiceWorker();
   }
