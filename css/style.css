@@ -1242,3 +1242,147 @@ body {
     margin-left: auto;
   }
 }
+
+/* --------------------------- Xóa metadata ------------------------------ */
+
+.option-field {
+  margin: 12px 0 0;
+}
+
+.field-select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.meta-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meta-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-soft);
+}
+
+.meta-group-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.meta-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.meta-check {
+  flex: none;
+  margin-top: 2px;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.meta-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.meta-label {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.meta-value {
+  margin: 3px 0 0;
+  font-size: 0.76rem;
+  color: var(--text-soft);
+  word-break: break-word;
+}
+
+.meta-value.is-empty {
+  font-style: italic;
+}
+
+/* ------------------------------ Nén ảnh ------------------------------- */
+
+.compress-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compress-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.compress-item.is-kept {
+  opacity: 0.82;
+}
+
+.compress-name {
+  min-width: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.compress-meta {
+  flex: none;
+  font-size: 0.74rem;
+  color: var(--text-soft);
+  text-align: right;
+}
+
+/* -------------------- Thanh tab gọn trên màn hẹp --------------------- */
+
+@media (max-width: 520px) {
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tab-btn {
+    flex: 0 0 auto;
+  }
+}

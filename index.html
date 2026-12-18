@@ -42,6 +42,8 @@
     <button id="tab-unlock-btn" class="tab-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="tab-unlock">Gỡ khóa &amp; Sheet ẩn</button>
     <button id="tab-inspect-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-inspect">Soi dung lượng</button>
     <button id="tab-media-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-media">Trích xuất ảnh</button>
+    <button id="tab-metadata-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-metadata">Xóa Metadata</button>
+    <button id="tab-compress-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-compress">Nén ảnh</button>
   </div>
 
   <div id="tab-unlock" class="tab-panel" role="tabpanel" aria-labelledby="tab-unlock-btn">
@@ -151,6 +153,8 @@
       <button id="reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
       <button id="to-inspect-btn" class="btn btn-ghost is-hidden" type="button">Soi dung lượng file này</button>
       <button id="to-media-btn" class="btn btn-ghost is-hidden" type="button">Trích xuất ảnh từ file này</button>
+      <button id="to-metadata-btn" class="btn btn-ghost is-hidden" type="button">Xóa metadata file này</button>
+      <button id="to-compress-btn" class="btn btn-ghost is-hidden" type="button">Nén ảnh trong file này</button>
     </div>
 
     <p id="summary" class="alert alert-ok is-hidden" role="status"></p>
@@ -261,6 +265,8 @@
         <ul id="inspect-suggestions" class="tips"></ul>
 
         <div class="actions">
+          <button id="inspect-to-metadata-btn" class="btn btn-ghost" type="button">Xóa metadata file này</button>
+          <button id="inspect-to-compress-btn" class="btn btn-ghost" type="button">Nén ảnh file này</button>
           <button id="inspect-reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
         </div>
       </div>
@@ -300,6 +306,141 @@
       <p id="media-summary" class="alert alert-ok is-hidden" role="status"></p>
     </section>
   </div>
+
+  <div id="tab-metadata" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-metadata-btn">
+    <section class="card" aria-labelledby="metadata-title">
+      <h2 id="metadata-title" class="card-title">Xóa thông tin metadata</h2>
+      <p class="note">Liệt kê thông tin tác giả, tiêu đề, ngày tháng trong docProps/ và gỡ đúng các trường bạn chọn trên chuỗi XML gốc. Công cụ giữ nguyên cấu trúc file, nội dung, công thức và macro.</p>
+
+      <div id="metadata-dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="metadata-hint">
+        <img class="drop-icon" src="./icons/icon.svg" alt="" width="44" height="44">
+        <p class="drop-main">Kéo thả file vào đây hoặc bấm để chọn</p>
+        <p id="metadata-hint" class="drop-hint">Hỗ trợ: .xlsx, .xlsm, .docx, .docm, .pptx, .pptm</p>
+        <input id="metadata-file-input" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm">
+      </div>
+
+      <p id="metadata-error" class="alert alert-error is-hidden" role="alert"></p>
+      <button id="metadata-to-unlock-btn" class="btn btn-primary is-hidden" type="button">Chuyển sang tab Gỡ khóa &amp; Sheet ẩn</button>
+      <p id="metadata-empty" class="note is-hidden">File này không có thông tin metadata nào để xóa.</p>
+
+      <div id="metadata-result" class="is-hidden">
+        <dl class="file-meta">
+          <div class="file-meta-row">
+            <dt>Tên file</dt>
+            <dd id="metadata-name">—</dd>
+          </div>
+          <div class="file-meta-row">
+            <dt>Dung lượng</dt>
+            <dd id="metadata-size">—</dd>
+          </div>
+          <div class="file-meta-row">
+            <dt>Số trường có thể xóa</dt>
+            <dd id="metadata-count">—</dd>
+          </div>
+        </dl>
+
+        <div id="metadata-toolbar" class="toolbar is-hidden">
+          <span id="metadata-selected" class="toolbar-count"></span>
+          <button id="metadata-select-all" class="link-btn" type="button">Chọn tất cả</button>
+          <button id="metadata-select-none" class="link-btn" type="button">Bỏ chọn tất cả</button>
+        </div>
+
+        <ul id="metadata-list" class="meta-list"></ul>
+
+        <div class="actions">
+          <button id="metadata-clean-btn" class="btn btn-primary" type="button" disabled>Xóa metadata đã chọn &amp; tải file</button>
+          <button id="metadata-reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
+        </div>
+
+        <p id="metadata-summary" class="alert alert-ok is-hidden" role="status"></p>
+      </div>
+    </section>
+  </div>
+
+  <div id="tab-compress" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-compress-btn">
+    <section class="card" aria-labelledby="compress-title">
+      <h2 id="compress-title" class="card-title">Nén ảnh nhúng</h2>
+      <p class="note">Nén ảnh trong thư mục media/ ngay trong RAM. Mặc định giữ nguyên định dạng và đường dẫn ảnh để tài liệu Office luôn mở bình thường; chỉ thay đổi khi dung lượng thực sự nhỏ hơn.</p>
+
+      <div id="compress-dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="compress-hint">
+        <img class="drop-icon" src="./icons/icon.svg" alt="" width="44" height="44">
+        <p class="drop-main">Kéo thả file vào đây hoặc bấm để chọn</p>
+        <p id="compress-hint" class="drop-hint">Hỗ trợ: .xlsx, .xlsm, .docx, .docm, .pptx, .pptm</p>
+        <input id="compress-file-input" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm">
+      </div>
+
+      <p id="compress-error" class="alert alert-error is-hidden" role="alert"></p>
+      <button id="compress-to-unlock-btn" class="btn btn-primary is-hidden" type="button">Chuyển sang tab Gỡ khóa &amp; Sheet ẩn</button>
+      <p id="compress-empty" class="note is-hidden">File này không có ảnh nhúng nào để nén.</p>
+
+      <div id="compress-options" class="is-hidden">
+        <div class="option-field">
+          <label class="output-name-label" for="compress-maxdim">Kích thước ảnh tối đa</label>
+          <select id="compress-maxdim" class="field-select">
+            <option value="0">Giữ nguyên</option>
+            <option value="1920">1920 px</option>
+            <option value="1600" selected>1600 px</option>
+            <option value="1280">1280 px</option>
+            <option value="1024">1024 px</option>
+          </select>
+        </div>
+        <div class="option-field">
+          <label class="output-name-label" for="compress-quality">Mức nén JPEG</label>
+          <select id="compress-quality" class="field-select">
+            <option value="0.85">Cao (0.85)</option>
+            <option value="0.75" selected>Cân bằng (0.75)</option>
+            <option value="0.6">Nhỏ nhất (0.60)</option>
+          </select>
+        </div>
+        <ul class="options">
+          <li class="option-item">
+            <label class="option-label">
+              <input id="compress-convert" class="option-check" type="checkbox">
+              <span class="option-text"><strong>Chuyển ảnh PNG không trong suốt sang JPEG</strong> — cập nhật liên kết .rels &amp; [Content_Types].xml; chỉ áp dụng khi ảnh thật sự nhỏ hơn.</span>
+            </label>
+          </li>
+        </ul>
+      </div>
+
+      <div id="compress-progress" class="progress is-hidden">
+        <span id="compress-progress-text" class="progress-text">0%</span>
+        <progress id="compress-progress-bar" class="progress-bar" value="0" max="100"></progress>
+      </div>
+
+      <div id="compress-result" class="is-hidden">
+        <dl class="file-meta">
+          <div class="file-meta-row">
+            <dt>Tên file</dt>
+            <dd id="compress-name">—</dd>
+          </div>
+          <div class="file-meta-row">
+            <dt>Dung lượng trước</dt>
+            <dd id="compress-before">—</dd>
+          </div>
+          <div class="file-meta-row">
+            <dt>Dung lượng sau</dt>
+            <dd id="compress-after">—</dd>
+          </div>
+          <div class="file-meta-row">
+            <dt>Tiết kiệm</dt>
+            <dd id="compress-saved">—</dd>
+          </div>
+        </dl>
+
+        <h3 class="sub-title">Chi tiết từng ảnh</h3>
+        <ul id="compress-list" class="compress-list"></ul>
+      </div>
+
+      <div class="actions">
+        <button id="compress-run-btn" class="btn btn-primary is-hidden" type="button">Nén ảnh nhúng &amp; tải file</button>
+        <button id="compress-cancel-btn" class="btn btn-ghost is-hidden" type="button">Hủy</button>
+        <button id="compress-download-btn" class="btn btn-primary is-hidden" type="button">Tải lại file đã nén</button>
+        <button id="compress-reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
+      </div>
+
+      <p id="compress-summary" class="alert alert-ok is-hidden" role="status"></p>
+    </section>
+  </div>
 </main>
 
 <footer class="site-footer">
@@ -321,6 +462,7 @@
 <script src="./js/cfb-reader.js"></script>
 <script src="./js/office-crypto.js"></script>
 <script src="./js/office-inspect.js"></script>
+<script src="./js/office-optimize.js"></script>
 <script src="./js/office-unlock.js"></script>
 <script src="./js/app.js"></script>
 </body>
