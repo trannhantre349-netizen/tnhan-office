@@ -40,12 +40,34 @@
     decryptCard: document.getElementById('decrypt-card'),
     passwordInput: document.getElementById('password-input'),
     passwordToggle: document.getElementById('password-toggle'),
+    recoveryCopyPassword: document.getElementById('recovery-copy-password'),
     decryptProgress: document.getElementById('decrypt-progress'),
     decryptProgressText: document.getElementById('decrypt-progress-text'),
     decryptProgressBar: document.getElementById('decrypt-progress-bar'),
     decryptError: document.getElementById('decrypt-error'),
     decryptBtn: document.getElementById('decrypt-btn'),
     decryptCancelBtn: document.getElementById('decrypt-cancel-btn'),
+    recoveryWordlist: document.getElementById('recovery-wordlist'),
+    recoveryFile: document.getElementById('recovery-file'),
+    recoveryCapital: document.getElementById('recovery-capital'),
+    recoverySuffix: document.getElementById('recovery-suffix'),
+    recoveryDiacritics: document.getElementById('recovery-diacritics'),
+    recoveryMask: document.getElementById('recovery-mask'),
+    recoveryEstimate: document.getElementById('recovery-estimate'),
+    recoveryThreads: document.getElementById('recovery-threads'),
+    recoveryProgressWrap: document.getElementById('recovery-progress-wrap'),
+    recoveryProgress: document.getElementById('recovery-progress'),
+    recoveryStatus: document.getElementById('recovery-status'),
+    recoveryHash: document.getElementById('recovery-hash'),
+    recoveryHashCommand: document.getElementById('recovery-hash-command'),
+    recoveryMask4: document.getElementById('recovery-mask-4'),
+    recoveryMask6: document.getElementById('recovery-mask-6'),
+    recoveryRunWordlist: document.getElementById('recovery-run-wordlist'),
+    recoveryRunMask: document.getElementById('recovery-run-mask'),
+    recoveryStop: document.getElementById('recovery-stop'),
+    recoveryReset: document.getElementById('recovery-reset'),
+    recoveryCopyHash: document.getElementById('recovery-copy-hash'),
+    recoveryDownloadHash: document.getElementById('recovery-download-hash'),
     resetBtn: document.getElementById('reset-btn'),
     summary: document.getElementById('summary'),
     selectAll: document.getElementById('select-all'),
@@ -167,7 +189,10 @@
     encryptionInfo: null,
     encryptedPackage: null,
     worker: null,
-    decryptBusy: false
+    decryptBusy: false,
+    recoveryWorkers: [],
+    recoveryTimer: 0,
+    recoveryRun: null
   };
 
   var STATUS_LABEL = {
@@ -441,6 +466,7 @@
   /* -------------------------------- Xử lý ------------------------------- */
 
   function clearResult() {
+    recoveryStop();
     releaseUrls();
     stopWorker();
     resetInspect();
@@ -480,6 +506,7 @@
       setText(dom.passwordToggle, 'Hiện');
       dom.passwordToggle.setAttribute('aria-label', 'Hiện mật khẩu');
     }
+    show(dom.recoveryCopyPassword, false);
     if (dom.decryptBtn) dom.decryptBtn.disabled = false;
     show(dom.decryptCancelBtn, false);
     setText(dom.decryptProgressText, '0%');
@@ -527,6 +554,7 @@
     state.encryptedPackage = pkgBytes;
     show(dom.resultCard, false);
     show(dom.decryptCard, true);
+    refreshRecoveryHash();
     showError('');
     if (dom.passwordInput) {
       dom.passwordInput.value = '';
@@ -731,6 +759,116 @@
     setText(dom.passwordToggle, showPlain ? 'Ẩn' : 'Hiện');
     dom.passwordToggle.setAttribute('aria-label', showPlain ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
     dom.passwordInput.focus();
+  }
+
+  function recoveryStop() {
+    state.recoveryWorkers.forEach(function (worker) { try { worker.terminate(); } catch (err) {} });
+    state.recoveryWorkers = [];
+    if (state.recoveryTimer) window.clearInterval(state.recoveryTimer);
+    state.recoveryTimer = 0;
+    state.recoveryRun = null;
+    show(dom.recoveryProgressWrap, false);
+  }
+
+  function recoveryFinish() {
+    state.recoveryWorkers.forEach(function (worker) { try { worker.terminate(); } catch (err) {} });
+    state.recoveryWorkers = [];
+    if (state.recoveryTimer) window.clearInterval(state.recoveryTimer);
+    state.recoveryTimer = 0;
+    state.recoveryRun = null;
+    show(dom.recoveryProgressWrap, false);
+  }
+
+  function cleanCandidates(text, variants) {
+    var lines = text.replace(/\r/g, '').split('\n'), out = [], seen = Object.create(null);
+    var suffixes = ['1', '123', '2024', '2025', '2026', '01', '02', '03', '04', '05', '06', '07', '08', '09', '!', '@'];
+    function add(value) { if (value && !seen['$' + value]) { seen['$' + value] = true; out.push(value); } }
+    lines.forEach(function (value) {
+      if (!value) return;
+      add(value);
+      if (variants.capital) { add(value.charAt(0).toUpperCase() + value.slice(1)); add(value.toUpperCase()); }
+      if (variants.diacritics && value.normalize) add(value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D'));
+      if (variants.suffix) suffixes.forEach(function (suffix) { add(value + suffix); });
+    });
+    return out;
+  }
+
+  function maskSpec(mask) {
+    var sets = { d: '0123456789', l: 'abcdefghijklmnopqrstuvwxyz', u: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', s: '!@#$%^&*.-_' };
+    var slots = [], literal = '', i = 0, total = 1;
+    while (i < mask.length) {
+      if (mask.charAt(i) === '?') {
+        var type = mask.charAt(i + 1);
+        if (!sets[type]) throw new Error('Mẫu ký tự không hợp lệ.');
+        slots.push(sets[type]); total *= sets[type].length; i += 2;
+      } else { slots.push(mask.charAt(i)); i++; }
+    }
+    if (!slots.length || total > 100000000) throw new Error('Mẫu ký tự rỗng hoặc vượt giới hạn 100.000.000 tổ hợp.');
+    return { slots: slots, total: total };
+  }
+
+  function beginRecovery(candidates, total) {
+    recoveryStop();
+    if (!window.Worker || !state.encryptionInfo) return;
+    var candidateCount = Array.isArray(candidates) ? candidates.length : candidates.total;
+    if (Array.isArray(candidates) && candidateCount > 100000) { setText(dom.recoveryEstimate, 'Danh sách vượt 100.000 dòng; hãy thu hẹp phạm vi trước khi thử.'); return; }
+    var n = Number(dom.recoveryThreads.value) || 1, workers = [], cursor = 0, tested = 0, found = false, completed = 0;
+    var info = state.encryptionInfo.slice().buffer;
+    show(dom.recoveryProgressWrap, true); dom.recoveryProgress.value = 0;
+    setText(dom.recoveryStatus, 'Đang khởi tạo…');
+    state.recoveryRun = { total: total, started: Date.now(), tested: 0 };
+    function next(worker) {
+      if (found || cursor >= candidateCount) return;
+      var batch;
+      if (Array.isArray(candidates)) { batch = candidates.slice(cursor, cursor + 32); cursor += batch.length; }
+      else { batch = candidates.nextBatch(32); cursor += batch.length; }
+      if (!batch.length) return;
+      worker.postMessage({ batch: batch, encryptionInfo: info.slice(0) });
+    }
+    try {
+      for (var i = 0; i < n; i++) {
+        var w = new Worker('./js/recovery-worker.js'); workers.push(w);
+        w.onmessage = function (event) {
+          var d = event.data || {};
+          tested += d.tested || 0;
+          if (d.type === 'found' && !found) {
+            found = true; recoveryFinish(); dom.passwordInput.value = d.password;
+            dom.passwordInput.type = 'text'; setText(dom.passwordToggle, 'Ẩn');
+            show(dom.recoveryCopyPassword, true);
+            dom.decryptBtn.click(); return;
+          }
+          if (d.type === 'done') {
+            if (cursor < candidateCount) next(event.currentTarget);
+            else if (++completed >= workers.length) {
+              recoveryFinish(); setText(dom.recoveryStatus, 'Đã kiểm tra hết danh sách gợi ý.');
+              show(dom.recoveryProgressWrap, true); dom.recoveryProgress.value = 100;
+            }
+          }
+          if (state.recoveryRun) state.recoveryRun.tested = tested;
+        };
+        w.onerror = function () { recoveryFinish(); setText(dom.recoveryStatus, 'Không thể kiểm tra lô ứng viên.'); };
+      }
+    } catch (err) { recoveryFinish(); setText(dom.recoveryStatus, 'Không thể khởi tạo các luồng CPU.'); return; }
+    state.recoveryWorkers = workers;
+    workers.forEach(next);
+    state.recoveryTimer = window.setInterval(function () {
+      if (!state.recoveryRun) return;
+      var elapsed = Math.max(0.001, (Date.now() - state.recoveryRun.started) / 1000), rate = tested / elapsed;
+      var remaining = rate ? Math.max(0, total - tested) / rate : 0;
+      dom.recoveryProgress.value = total ? Math.min(100, tested * 100 / total) : 0;
+      setText(dom.recoveryStatus, tested.toLocaleString() + ' / ' + total.toLocaleString() + ' · ' + rate.toFixed(1) + ' mật khẩu/giây · ETA ' + Math.ceil(remaining) + ' giây');
+      if (tested >= total) recoveryFinish();
+    }, 400);
+  }
+
+  function refreshRecoveryHash() {
+    if (!state.encryptionInfo || !Crypto.formatOfficeHash) return;
+    try {
+      var hash = Crypto.formatOfficeHash(state.encryptionInfo);
+      dom.recoveryHash.value = hash;
+      var mode = hash.indexOf('$office$*2007*') === 0 ? '9400' : (hash.indexOf('$office$*2010*') === 0 ? '9500' : '9600');
+      setText(dom.recoveryHashCommand, 'hashcat -m ' + mode + ' hash.txt wordlist.txt');
+    } catch (err) { dom.recoveryHash.value = ''; setText(dom.recoveryHashCommand, 'Định dạng này chưa hỗ trợ xuất hash.'); }
   }
 
   function handleDownloadDecrypted() {
@@ -2411,6 +2549,70 @@
     if (dom.decryptBtn) dom.decryptBtn.addEventListener('click', handleDecrypt);
     if (dom.decryptCancelBtn) dom.decryptCancelBtn.addEventListener('click', cancelDecrypt);
     if (dom.passwordToggle) dom.passwordToggle.addEventListener('click', togglePassword);
+    if (dom.recoveryCopyPassword) dom.recoveryCopyPassword.addEventListener('click', function () {
+      if (dom.passwordInput && navigator.clipboard) navigator.clipboard.writeText(dom.passwordInput.value);
+    });
+    var maxThreads = Math.min(8, navigator.hardwareConcurrency || 4);
+    var safeThreads = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+    if (dom.recoveryThreads) {
+      for (var ti = 1; ti <= maxThreads; ti++) {
+        var option = document.createElement('option'); option.value = String(ti); option.textContent = String(ti);
+        option.selected = ti === safeThreads; dom.recoveryThreads.appendChild(option);
+      }
+    }
+    if (dom.recoveryFile) dom.recoveryFile.addEventListener('change', function () {
+      var file = dom.recoveryFile.files && dom.recoveryFile.files[0]; if (!file) return;
+      var reader = new FileReader(); reader.onload = function () {
+        var rows = String(reader.result || '').replace(/\r/g, '').split('\n');
+        if (rows.length > 100000) setText(dom.recoveryEstimate, 'Tệp có hơn 100.000 dòng; danh sách đã được giới hạn.');
+        dom.recoveryWordlist.value = Array.from(new Set(rows.slice(0, 100000))).join('\n');
+      }; reader.readAsText(file, 'UTF-8');
+    });
+    if (dom.recoveryRunWordlist) dom.recoveryRunWordlist.addEventListener('click', function () {
+      var list = cleanCandidates(dom.recoveryWordlist.value, { capital: dom.recoveryCapital.checked, suffix: dom.recoverySuffix.checked, diacritics: dom.recoveryDiacritics.checked });
+      if (!list.length) { setText(dom.recoveryEstimate, 'Hãy nhập danh sách gợi ý.'); return; }
+      beginRecovery(list, list.length);
+    });
+    if (dom.recoveryMask) dom.recoveryMask.addEventListener('input', function () {
+      try {
+        var spec = maskSpec(dom.recoveryMask.value); setText(dom.recoveryEstimate, 'Ước tính: ' + spec.total.toLocaleString() + ' tổ hợp.');
+        dom.recoveryEstimate.classList.toggle('recovery-warning', spec.total > 50000);
+        if (spec.total > 50000) setText(dom.recoveryEstimate, 'Ước tính sẽ chạy rất lâu trên trình duyệt — khuyến nghị dùng nút Xuất hash cho hashcat trên GPU (' + spec.total.toLocaleString() + ' tổ hợp).');
+      } catch (err) { setText(dom.recoveryEstimate, err.message); }
+    });
+    if (dom.recoveryMask4) dom.recoveryMask4.addEventListener('click', function () { dom.recoveryMask.value = '?d?d?d?d'; dom.recoveryMask.dispatchEvent(new Event('input')); });
+    if (dom.recoveryMask6) dom.recoveryMask6.addEventListener('click', function () { dom.recoveryMask.value = '?d?d?d?d?d?d'; dom.recoveryMask.dispatchEvent(new Event('input')); });
+    if (dom.recoveryRunMask) dom.recoveryRunMask.addEventListener('click', function () {
+      try {
+        var spec = maskSpec(dom.recoveryMask.value), digits = spec.slots.map(function () { return 0; });
+        var provider = { total: spec.total, nextBatch: function (size) {
+          var out = [];
+          while (out.length < size && out.length < spec.total) {
+            var value = '';
+            for (var p = 0; p < spec.slots.length; p++) value += spec.slots[p].charAt(digits[p]);
+            out.push(value);
+            for (var q = digits.length - 1; q >= 0; q--) {
+              digits[q]++;
+              if (digits[q] < spec.slots[q].length) break;
+              digits[q] = 0;
+            }
+          }
+          return out;
+        } };
+        beginRecovery(provider, spec.total);
+      } catch (err) { setText(dom.recoveryEstimate, err.message); }
+    });
+    if (dom.recoveryStop) dom.recoveryStop.addEventListener('click', recoveryStop);
+    if (dom.recoveryReset) dom.recoveryReset.addEventListener('click', function () {
+      recoveryStop(); dom.recoveryWordlist.value = ''; dom.recoveryMask.value = ''; dom.recoveryHash.value = '';
+      dom.recoveryEstimate.textContent = ''; dom.recoveryStatus.textContent = ''; dom.recoveryProgress.value = 0;
+      dom.recoveryCapital.checked = false; dom.recoverySuffix.checked = false; dom.recoveryDiacritics.checked = false;
+    });
+    if (dom.recoveryCopyHash) dom.recoveryCopyHash.addEventListener('click', function () { if (dom.recoveryHash.value) navigator.clipboard.writeText(dom.recoveryHash.value); });
+    if (dom.recoveryDownloadHash) dom.recoveryDownloadHash.addEventListener('click', function () {
+      var blob = new Blob([dom.recoveryHash.value + '\n'], { type: 'text/plain;charset=us-ascii' });
+      var url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = 'hash.txt'; a.click(); URL.revokeObjectURL(url);
+    });
     if (dom.passwordInput) {
       dom.passwordInput.addEventListener('keydown', function (event) {
         if (event.key === 'Enter') {

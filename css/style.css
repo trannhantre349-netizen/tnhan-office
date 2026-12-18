@@ -1097,6 +1097,15 @@ body {
   color: var(--text-soft);
 }
 
+.recovery-panel { margin-top: 18px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.recovery-panel summary { cursor: pointer; font-weight: 700; }
+.recovery-textarea { display: block; box-sizing: border-box; width: 100%; max-width: 100%; margin: 6px 0 12px; padding: 9px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; resize: vertical; }
+.recovery-options { display: grid; gap: 7px; margin: 12px 0; }
+.recovery-file-label { display: inline-block; margin: 6px 0 12px; }
+.recovery-progress { margin-top: 12px; }
+.recovery-progress progress { width: 100%; }
+.recovery-warning { color: #a15c00; }
+
 .tips {
   margin: 0;
   padding-left: 18px;

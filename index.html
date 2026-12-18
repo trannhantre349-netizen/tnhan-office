@@ -84,17 +84,61 @@
 
   <section id="decrypt-card" class="card is-hidden" aria-labelledby="decrypt-title">
     <h2 id="decrypt-title" class="card-title">File được mở bằng mật khẩu</h2>
-    <p class="note">File này đặt mật khẩu khi mở. Nhập đúng mật khẩu gốc để gỡ mật khẩu; công cụ không dò hay phá mật khẩu.</p>
+    <p class="note">File này đặt mật khẩu khi mở. Nhập đúng mật khẩu gốc để gỡ mật khẩu.</p>
 
     <div class="output-name">
       <label class="output-name-label" for="password-input">Mật khẩu mở file</label>
       <div class="output-name-field">
         <input id="password-input" class="output-name-input" type="password" autocomplete="new-password" spellcheck="false" placeholder="Nhập mật khẩu gốc">
         <button id="password-toggle" class="btn btn-ghost" type="button" aria-label="Hiện mật khẩu">Hiện</button>
+        <button id="recovery-copy-password" class="btn btn-ghost is-hidden" type="button">Sao chép</button>
       </div>
     </div>
 
     <p class="note">Mật khẩu mở file Office — xử lý cục bộ trên trình duyệt, không gửi lên mạng.</p>
+
+    <details id="recovery-panel" class="recovery-panel">
+      <summary>Khôi phục mật khẩu đã quên (thử cục bộ)</summary>
+      <p class="note">Chỉ kiểm tra mật khẩu bạn tự cung cấp trong RAM trên thiết bị. Không tải file hay mật khẩu lên mạng.</p>
+      <label class="output-name-label" for="recovery-wordlist">Danh sách gợi ý (mỗi dòng một mật khẩu)</label>
+      <textarea id="recovery-wordlist" class="recovery-textarea" rows="5" spellcheck="false"></textarea>
+      <label class="btn btn-ghost recovery-file-label" for="recovery-file">Nạp danh sách .txt cục bộ</label>
+      <input id="recovery-file" class="is-hidden" type="file" accept=".txt,text/plain">
+      <div class="recovery-options">
+        <label><input id="recovery-capital" type="checkbox"> Viết hoa chữ đầu và toàn bộ</label>
+        <label><input id="recovery-suffix" type="checkbox"> Thử hậu tố quen thuộc</label>
+        <label><input id="recovery-diacritics" type="checkbox"> Thử cả dạng không dấu</label>
+      </div>
+      <label class="output-name-label" for="recovery-mask">Mẫu ký tự (?d số, ?l chữ thường, ?u chữ hoa, ?s ký tự đặc biệt)</label>
+      <input id="recovery-mask" class="output-name-input" type="text" spellcheck="false" placeholder="Ab?d?d">
+      <div class="actions">
+        <button id="recovery-mask-4" class="btn btn-ghost" type="button">Mẫu 4 số</button>
+        <button id="recovery-mask-6" class="btn btn-ghost" type="button">Mẫu 6 số</button>
+      </div>
+      <p class="note">Mẫu 4 số / 6 số chỉ thử chuỗi số tương ứng; số tổ hợp lớn có thể mất nhiều thời gian.</p>
+      <p id="recovery-estimate" class="note" aria-live="polite"></p>
+      <label class="output-name-label" for="recovery-threads">Số luồng CPU</label>
+      <select id="recovery-threads" class="output-name-input"></select>
+      <div class="actions">
+        <button id="recovery-run-wordlist" class="btn btn-primary" type="button">Kiểm tra danh sách gợi ý</button>
+        <button id="recovery-run-mask" class="btn btn-primary" type="button">Thử mẫu ký tự</button>
+        <button id="recovery-stop" class="btn btn-ghost" type="button">Dừng</button>
+        <button id="recovery-reset" class="btn btn-ghost" type="button">Làm mới</button>
+      </div>
+      <div id="recovery-progress-wrap" class="recovery-progress is-hidden">
+        <progress id="recovery-progress" class="progress-bar" value="0" max="100"></progress>
+        <p id="recovery-status" class="note" aria-live="polite"></p>
+      </div>
+      <label class="output-name-label" for="recovery-hash">Xuất hash cho hashcat / John the Ripper</label>
+      <textarea id="recovery-hash" class="recovery-textarea" rows="3" readonly></textarea>
+      <p id="recovery-hash-command" class="note"></p>
+      <p class="note">Nhận diện Agile: SHA-1 / AES-128 gợi ý Office 2010 (-m 9500); SHA-512 / AES-256 gợi ý Office 2013+ (-m 9600).</p>
+      <p class="note">Tốc độ trình duyệt phụ thuộc thiết bị và số vòng lặp. Nếu phạm vi lớn, dùng xuất hash và công cụ cục bộ phù hợp.</p>
+      <div class="actions">
+        <button id="recovery-copy-hash" class="btn btn-ghost" type="button">Sao chép Hash</button>
+        <button id="recovery-download-hash" class="btn btn-ghost" type="button">Tải hash.txt (ASCII)</button>
+      </div>
+    </details>
 
     <div id="decrypt-progress" class="progress is-hidden">
       <span id="decrypt-progress-text" class="progress-text">0%</span>

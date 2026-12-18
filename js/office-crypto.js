@@ -4,7 +4,8 @@
  * Hỗ trợ:
  *   - Agile Encryption (v4.4): AES-CBC, SHA-1/256/384/512, spinCount lặp khóa.
  *   - Standard Encryption (v3.2/v4.2): AES-ECB, SHA-1, 50.000 vòng lặp khóa.
- * Chỉ giải mã khi biết ĐÚNG mật khẩu gốc — không dò, không thử hàng loạt.
+ * Chỉ xử lý mật khẩu do chính người dùng cung cấp (nhập tay, danh sách gợi ý
+ * hoặc mẫu ký tự tự đặt) và không gửi bất kỳ dữ liệu nào ra ngoài thiết bị.
  *
  * Thuần JS (không DOM, không Web Crypto) để chạy được cả trong Web Worker.
  * Không log mật khẩu; không giữ tham chiếu tới khóa ngoài phạm vi hàm.
@@ -812,6 +813,74 @@
     return decrypted.subarray(0, streamSize);
   }
 
+  function verifyPasswordFast(encryptionInfo, password) {
+    var info = toBytes(encryptionInfo);
+    var pw = (password == null) ? '' : String(password);
+    if (info.length < 8) throw makeError('CRYPTO_CORRUPT');
+    var major = readU16LE(info, 0), minor = readU16LE(info, 2);
+    if (major === 4 && minor === 4) {
+      var xml = utf8Decode(info.subarray(8));
+      var tag = findTag(xml, 'encryptedKey');
+      if (!tag) throw makeError('CRYPTO_CORRUPT');
+      var a = attrsOf(tag), hash = pickHash(a.hashAlgorithm);
+      if (!hash) throw makeError('CRYPTO_UNSUPPORTED');
+      var salt = base64Decode(a.saltValue || ''), saltSize = parseInt(a.saltSize, 10) || salt.length;
+      var keyBits = parseInt(a.keyBits, 10) || 256, spins = parseInt(a.spinCount, 10) || 0;
+      if (!salt.length || !spins || saltSize <= 0) throw makeError('CRYPTO_CORRUPT');
+      var iv = generateIv(salt, null, 16, hash);
+      var k1 = deriveAgileKey(pw, salt, spins, BLOCK_KEY_VERIFIER_INPUT, keyBits, hash);
+      var verifier = aesCbcDecrypt(expandKey(k1), iv, base64Decode(a.encryptedVerifierHashInput || ''));
+      var k2 = deriveAgileKey(pw, salt, spins, BLOCK_KEY_VERIFIER_HASH, keyBits, hash);
+      var stored = aesCbcDecrypt(expandKey(k2), iv, base64Decode(a.encryptedVerifierHashValue || ''));
+      return bytesEqual(hash.fn(verifier.subarray(0, saltSize)), stored, parseInt(a.verifierHashSize, 10) || hash.size);
+    }
+    if (minor === 2 && (major === 2 || major === 3 || major === 4)) {
+      if (info.length < 84) throw makeError('CRYPTO_CORRUPT');
+      var hs = readU32LE(info, 8), vo = 12 + hs;
+      if (hs < 32 || vo + 72 > info.length) throw makeError('CRYPTO_CORRUPT');
+      var bits = readU32LE(info, 28), so = vo + 4, sz = readU32LE(info, vo);
+      if (bits !== 128 && bits !== 192 && bits !== 256) throw makeError('CRYPTO_UNSUPPORTED');
+      var s = info.subarray(so, so + sz), ev = info.subarray(so + sz, so + sz + 16);
+      var vhs = readU32LE(info, so + sz + 16) || 20, eh = info.subarray(so + sz + 20, so + sz + 52);
+      var rk = expandKey(deriveStandardKey(pw, s, bits));
+      var decV = aesEcbDecrypt(rk, ev), decH = aesEcbDecrypt(rk, eh);
+      return bytesEqual(sha1(decV.subarray(0, 16)), decH, vhs);
+    }
+    throw makeError('CRYPTO_UNSUPPORTED');
+  }
+
+  function bytesToHex(bytes) {
+    var out = '';
+    for (var i = 0; i < bytes.length; i++) out += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+    return out;
+  }
+
+  function formatOfficeHash(encryptionInfoBytes) {
+    var info = toBytes(encryptionInfoBytes), major = readU16LE(info, 0), minor = readU16LE(info, 2);
+    if (minor === 2 && (major === 2 || major === 3 || major === 4)) {
+      var hsize = readU32LE(info, 8), off = 12 + hsize, bits = readU32LE(info, 28);
+      var saltSize = readU32LE(info, off), salt = info.subarray(off + 4, off + 4 + saltSize);
+      var encOff = off + 4 + saltSize, verifier = info.subarray(encOff, encOff + 16);
+      var verifierHashSize = readU32LE(info, encOff + 16) || 20;
+      var hash = info.subarray(encOff + 20, encOff + 52);
+      return '$office$*2007*' + verifierHashSize + '*' + bits + '*' + saltSize + '*' + bytesToHex(salt) + '*' + bytesToHex(verifier) + '*' + bytesToHex(hash);
+    }
+    if (major === 4 && minor === 4) {
+      var x = utf8Decode(info.subarray(8)), t = findTag(x, 'encryptedKey'), kd = findTag(x, 'keyData');
+      if (!t || !kd) throw makeError('CRYPTO_CORRUPT');
+      var a = attrsOf(t), salt = base64Decode(a.saltValue || '');
+      var saltSize = parseInt(a.saltSize, 10) || salt.length;
+      var ev = base64Decode(a.encryptedVerifierHashInput || ''), eh = base64Decode(a.encryptedVerifierHashValue || '').subarray(0, 32);
+      var passwordKeyBits = parseInt(a.keyBits, 10) || 0;
+      var passwordHash = String(a.hashAlgorithm || '').toUpperCase();
+      var version = passwordHash === 'SHA1' && passwordKeyBits === 128 ? '2010' :
+        (passwordHash === 'SHA512' && passwordKeyBits === 256 ? '2013' : '');
+      if (!version) throw makeError('CRYPTO_UNSUPPORTED');
+      return '$office$*' + version + '*' + (parseInt(a.spinCount, 10) || 0) + '*' + (parseInt(a.keyBits, 10) || 256) + '*' + saltSize + '*' + bytesToHex(salt) + '*' + bytesToHex(ev) + '*' + bytesToHex(eh);
+    }
+    throw makeError('CRYPTO_UNSUPPORTED');
+  }
+
   /* --------------------------------- API --------------------------------- */
 
   function describeEncryption(infoBytes) {
@@ -855,6 +924,8 @@
 
   return {
     decrypt: decrypt,
+    verifyPasswordFast: verifyPasswordFast,
+    formatOfficeHash: formatOfficeHash,
     describeEncryption: describeEncryption,
     segSize: SEGMENT_SIZE
   };
