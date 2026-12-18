@@ -7,7 +7,10 @@
   'use strict';
 
   var U = window.OfficeUnlock;
+  var CFB = window.CfbReader;
+  var Crypto = window.OfficeCrypto;
   var ACCEPTED = ['xlsx', 'xlsm', 'docx', 'docm', 'pptx', 'pptm'];
+  var LEGACY_STREAMS = ['Workbook', 'Book', 'WordDocument', 'PowerPoint Document'];
   var KIND_LABEL = { excel: 'Excel', word: 'Word', powerpoint: 'PowerPoint' };
   var THEME_KEY = 'tnhan-office-theme';
   var THEMES = ['auto', 'light', 'dark'];
@@ -30,6 +33,16 @@
     locksList: document.getElementById('locks-list'),
     noLocks: document.getElementById('no-locks'),
     unlockBtn: document.getElementById('unlock-btn'),
+    downloadDecryptedBtn: document.getElementById('download-decrypted-btn'),
+    decryptCard: document.getElementById('decrypt-card'),
+    passwordInput: document.getElementById('password-input'),
+    passwordToggle: document.getElementById('password-toggle'),
+    decryptProgress: document.getElementById('decrypt-progress'),
+    decryptProgressText: document.getElementById('decrypt-progress-text'),
+    decryptProgressBar: document.getElementById('decrypt-progress-bar'),
+    decryptError: document.getElementById('decrypt-error'),
+    decryptBtn: document.getElementById('decrypt-btn'),
+    decryptCancelBtn: document.getElementById('decrypt-cancel-btn'),
     resetBtn: document.getElementById('reset-btn'),
     summary: document.getElementById('summary'),
     selectAll: document.getElementById('select-all'),
@@ -63,7 +76,12 @@
     buffer: null,
     analysis: null,
     objectUrls: [],
-    busy: false
+    busy: false,
+    wasDecrypted: false,
+    encryptionInfo: null,
+    encryptedPackage: null,
+    worker: null,
+    decryptBusy: false
   };
 
   var STATUS_LABEL = {
@@ -85,11 +103,18 @@
   };
 
   var SHORT_ERROR = {
-    OLE2: 'File cũ (.xls/.doc/.ppt) hoặc đặt mật khẩu mở file (AES).',
+    OLE2: 'File cũ (.xls/.doc/.ppt) hoặc đặt mật khẩu mở file — chỉ hỗ trợ ở chế độ 1 file.',
     INVALID: 'Không phải tài liệu Office OOXML hợp lệ.',
     EMPTY: 'File rỗng hoặc không đọc được nội dung.',
     UNLOCK_FAILED: 'Không gỡ được khóa nào trên file này.',
     NO_ZIP_LIB: 'Thiếu thư viện JSZip để đọc file nén.'
+  };
+
+  var CRYPTO_ERROR = {
+    CRYPTO_PASSWORD: 'Mật khẩu mở file không đúng. Vui lòng kiểm tra lại.',
+    CRYPTO_UNSUPPORTED: 'Kiểu mã hóa của file này chưa được hỗ trợ.',
+    CRYPTO_CORRUPT: 'Không đọc được dữ liệu mã hóa của file.',
+    CRYPTO_INPUT: 'Dữ liệu mã hóa không hợp lệ.'
   };
 
   var batch = {
@@ -282,9 +307,14 @@
 
   function clearResult() {
     releaseUrls();
+    stopWorker();
     state.file = null;
     state.buffer = null;
     state.analysis = null;
+    state.wasDecrypted = false;
+    state.encryptionInfo = null;
+    state.encryptedPackage = null;
+    state.decryptBusy = false;
     dom.locksList.textContent = '';
     dom.fileInput.value = '';
     show(dom.resultCard, false);
@@ -292,6 +322,25 @@
     show(dom.noLocks, false);
     show(dom.summary, false);
     show(dom.macroWarning, false);
+    show(dom.downloadDecryptedBtn, false);
+    show(dom.decryptCard, false);
+    show(dom.decryptProgress, false);
+    show(dom.decryptError, false);
+    setText(dom.decryptError, '');
+    if (dom.passwordInput) {
+      dom.passwordInput.value = '';
+      dom.passwordInput.type = 'password';
+      dom.passwordInput.disabled = false;
+    }
+    if (dom.passwordToggle) {
+      dom.passwordToggle.disabled = false;
+      setText(dom.passwordToggle, 'Hiện');
+      dom.passwordToggle.setAttribute('aria-label', 'Hiện mật khẩu');
+    }
+    if (dom.decryptBtn) dom.decryptBtn.disabled = false;
+    show(dom.decryptCancelBtn, false);
+    setText(dom.decryptProgressText, '0%');
+    if (dom.decryptProgressBar) dom.decryptProgressBar.value = 0;
     showError('');
     setText(dom.metaName, '—');
     setText(dom.metaSize, '—');
@@ -303,6 +352,241 @@
     setText(dom.locksCount, '');
     dom.unlockBtn.disabled = true;
     setText(dom.unlockBtn, 'Gỡ khóa đã chọn & tải file');
+  }
+
+  /* ------------------------- Mật khẩu mở file --------------------------- */
+
+  function stopWorker() {
+    if (state.worker) {
+      try { state.worker.terminate(); } catch (err) { /* bỏ qua */ }
+      state.worker = null;
+    }
+  }
+
+  function updateDecryptProgress(pct) {
+    if (dom.decryptProgressBar) dom.decryptProgressBar.value = pct;
+    setText(dom.decryptProgressText, pct + '%');
+  }
+
+  function setDecryptBusy(busy) {
+    state.decryptBusy = busy;
+    show(dom.decryptProgress, busy);
+    if (busy) updateDecryptProgress(0);
+    if (dom.decryptBtn) dom.decryptBtn.disabled = busy;
+    if (dom.passwordInput) dom.passwordInput.disabled = busy;
+    if (dom.passwordToggle) dom.passwordToggle.disabled = busy;
+    show(dom.decryptCancelBtn, busy);
+    show(dom.decryptError, false);
+  }
+
+  function showDecryptPanel(infoBytes, pkgBytes) {
+    state.encryptionInfo = infoBytes;
+    state.encryptedPackage = pkgBytes;
+    show(dom.resultCard, false);
+    show(dom.decryptCard, true);
+    showError('');
+    if (dom.passwordInput) {
+      dom.passwordInput.value = '';
+      dom.passwordInput.type = 'password';
+      dom.passwordInput.focus();
+    }
+  }
+
+  function routeOle2(buffer, file, ext) {
+    if (!CFB || !Crypto) {
+      showError('Thiếu mô-đun đọc file mã hoá. Hãy tải lại trang.');
+      showToast('Thiếu mô-đun xử lý file mã hoá.', true);
+      return;
+    }
+
+    var cfb;
+    try {
+      cfb = CFB.open(new Uint8Array(buffer));
+    } catch (err) {
+      showError('Không đọc được cấu trúc file OLE2 (có thể bị hỏng).');
+      showToast('File OLE2 không hợp lệ.', true);
+      return;
+    }
+
+    if (cfb.hasStream('EncryptionInfo') && cfb.hasStream('EncryptedPackage')) {
+      var infoBytes;
+      var pkgBytes;
+      try {
+        infoBytes = cfb.readStream('EncryptionInfo');
+        pkgBytes = cfb.readStream('EncryptedPackage');
+      } catch (err) {
+        showError('Không đọc được dữ liệu mã hoá của file.');
+        showToast('Không đọc được dữ liệu mã hoá.', true);
+        return;
+      }
+      var desc = Crypto.describeEncryption(infoBytes);
+      if (!desc.supported) {
+        showError('File dùng kiểu mã hoá chưa được hỗ trợ (chỉ hỗ trợ Agile và Standard của Office 2007).');
+        showToast('Kiểu mã hoá chưa được hỗ trợ.', true);
+        return;
+      }
+      showDecryptPanel(infoBytes, pkgBytes);
+      return;
+    }
+
+    for (var i = 0; i < LEGACY_STREAMS.length; i++) {
+      if (cfb.hasStream(LEGACY_STREAMS[i])) {
+        showError('Đây là định dạng Office cũ (.xls/.doc/.ppt) — hãy mở bằng Office/LibreOffice rồi Save As sang .xlsx/.docx/.pptx để xử lý.');
+        showToast('Định dạng cũ .xls/.doc/.ppt không được hỗ trợ.', true);
+        return;
+      }
+    }
+
+    showError('File OLE2 không thuộc định dạng Office được hỗ trợ.');
+    showToast('File OLE2 không được hỗ trợ.', true);
+  }
+
+  function handleDecryptError(code) {
+    setDecryptBusy(false);
+    stopWorker();
+    var message = CRYPTO_ERROR[code] || 'Không giải mã được file.';
+    setText(dom.decryptError, message);
+    show(dom.decryptError, true);
+    if (code === 'CRYPTO_PASSWORD') {
+      showToast('Mật khẩu mở file không đúng.', true);
+      if (dom.passwordInput) {
+        dom.passwordInput.disabled = false;
+        dom.passwordInput.focus();
+      }
+    } else {
+      showToast(message, true);
+    }
+  }
+
+  function onDecrypted(buffer) {
+    stopWorker();
+    setDecryptBusy(false);
+
+    var bytes = new Uint8Array(buffer);
+    if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b ||
+      bytes[2] !== 0x03 || bytes[3] !== 0x04) {
+      setText(dom.decryptError, 'Mật khẩu mở file không đúng hoặc dữ liệu không hợp lệ.');
+      show(dom.decryptError, true);
+      if (dom.passwordInput) {
+        dom.passwordInput.disabled = false;
+        dom.passwordInput.focus();
+      }
+      showToast('Không mở được nội dung sau khi giải mã.', true);
+      return;
+    }
+
+    state.buffer = buffer;
+    state.wasDecrypted = true;
+    state.encryptedPackage = null;
+    state.encryptionInfo = null;
+    if (dom.passwordInput) dom.passwordInput.value = '';
+    show(dom.decryptCard, false);
+    show(dom.decryptError, false);
+
+    var ext = U.extensionOf(state.file ? state.file.name : '');
+
+    U.analyze(buffer).then(function (analysis) {
+      state.analysis = analysis;
+      renderFileInfo(state.file, analysis, ext);
+      renderLocks(analysis.locks);
+      show(dom.downloadDecryptedBtn, true);
+      renderDecryptSummary(analysis);
+      if (!analysis.locks.length) {
+        showToast('Đã gỡ mật khẩu mở file. File không có khóa chỉnh sửa nào khác.');
+      } else {
+        showToast('Đã gỡ mật khẩu mở file. Chọn khóa cần gỡ thêm rồi tải về.');
+      }
+    }).catch(function (err) {
+      var message = err && err.message ? err.message : 'Không đọc được nội dung đã giải mã.';
+      showError(message);
+      showToast(message, true);
+    });
+  }
+
+  function renderDecryptSummary(analysis) {
+    var text = 'Đã gỡ mật khẩu mở file. Nội dung đã giải mã chỉ nằm trong RAM.';
+    if (analysis.locks && analysis.locks.length) {
+      text += ' File vẫn còn khóa chỉnh sửa — tích chọn rồi bấm "Gỡ khóa đã chọn & tải file" để gỡ cùng lúc.';
+    }
+    setText(dom.summary, text);
+    show(dom.summary, true);
+  }
+
+  function handleDecrypt() {
+    if (state.decryptBusy || !state.encryptionInfo || !state.encryptedPackage) return;
+    var password = dom.passwordInput ? dom.passwordInput.value : '';
+    if (!password) {
+      setText(dom.decryptError, 'Hãy nhập mật khẩu mở file.');
+      show(dom.decryptError, true);
+      if (dom.passwordInput) dom.passwordInput.focus();
+      return;
+    }
+    if (!window.Worker) {
+      showToast('Trình duyệt không hỗ trợ Web Worker để giải mã.', true);
+      return;
+    }
+
+    stopWorker();
+    setDecryptBusy(true);
+
+    var worker;
+    try {
+      worker = new Worker('./js/decrypt-worker.js');
+    } catch (err) {
+      setDecryptBusy(false);
+      setText(dom.decryptError, 'Không khởi tạo được tiến trình giải mã.');
+      show(dom.decryptError, true);
+      return;
+    }
+    state.worker = worker;
+
+    worker.onmessage = function (event) {
+      var data = event.data || {};
+      if (data.type === 'progress') {
+        updateDecryptProgress(data.value);
+      } else if (data.type === 'done') {
+        onDecrypted(data.buffer);
+      } else if (data.type === 'error') {
+        handleDecryptError(data.code);
+      }
+    };
+    worker.onerror = function () {
+      handleDecryptError('CRYPTO_CORRUPT');
+    };
+
+    var infoCopy = state.encryptionInfo.slice().buffer;
+    var pkgCopy = state.encryptedPackage.slice().buffer;
+    worker.postMessage({
+      password: password,
+      encryptionInfo: infoCopy,
+      encryptedPackage: pkgCopy
+    }, [infoCopy, pkgCopy]);
+  }
+
+  function cancelDecrypt() {
+    stopWorker();
+    setDecryptBusy(false);
+    showToast('Đã hủy giải mã.');
+  }
+
+  function togglePassword() {
+    if (!dom.passwordInput) return;
+    var showPlain = dom.passwordInput.type === 'password';
+    dom.passwordInput.type = showPlain ? 'text' : 'password';
+    setText(dom.passwordToggle, showPlain ? 'Ẩn' : 'Hiện');
+    dom.passwordToggle.setAttribute('aria-label', showPlain ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+    dom.passwordInput.focus();
+  }
+
+  function handleDownloadDecrypted() {
+    if (state.busy || !state.buffer || !state.wasDecrypted) return;
+    var ext = U.extensionOf(state.file ? state.file.name : '');
+    var fallback = defaultBaseName(state.file, ext);
+    var base = U.sanitizeBaseName(dom.outputName ? dom.outputName.value : '', fallback);
+    if (dom.outputName) dom.outputName.value = base;
+    var outName = base + '.' + ext;
+    downloadResult(state.buffer, outName, ext);
+    showToast('Đã tải file đã gỡ mật khẩu mở: ' + outName);
   }
 
   function handleFile(file) {
@@ -322,14 +606,18 @@
 
     file.arrayBuffer().then(function (buffer) {
       state.buffer = buffer;
-      return U.analyze(buffer);
-    }).then(function (analysis) {
-      state.analysis = analysis;
-      renderFileInfo(file, analysis, ext);
-      renderLocks(analysis.locks);
-      if (!analysis.locks.length) {
-        showToast('File này không có khóa chỉnh sửa.');
+      if (U.sniff(new Uint8Array(buffer)) === 'ole2') {
+        routeOle2(buffer, file, ext);
+        return null;
       }
+      return U.analyze(buffer).then(function (analysis) {
+        state.analysis = analysis;
+        renderFileInfo(file, analysis, ext);
+        renderLocks(analysis.locks);
+        if (!analysis.locks.length) {
+          showToast('File này không có khóa chỉnh sửa.');
+        }
+      });
     }).catch(function (err) {
       state.buffer = null;
       state.analysis = null;
@@ -394,6 +682,7 @@
       }, 0);
       var text = 'Đã gỡ ' + removedCount + ' khóa trong ' + result.removed.length +
         ' phần XML. File tải về: ' + outName;
+      if (state.wasDecrypted) text = 'Đã gỡ mật khẩu mở file. ' + text;
       if (result.warnings && result.warnings.length) {
         text += ' | Cảnh báo: ' + result.warnings.join(' ');
       }
@@ -878,6 +1167,18 @@
 
   function bindButtons() {
     dom.unlockBtn.addEventListener('click', handleUnlock);
+    dom.downloadDecryptedBtn.addEventListener('click', handleDownloadDecrypted);
+    if (dom.decryptBtn) dom.decryptBtn.addEventListener('click', handleDecrypt);
+    if (dom.decryptCancelBtn) dom.decryptCancelBtn.addEventListener('click', cancelDecrypt);
+    if (dom.passwordToggle) dom.passwordToggle.addEventListener('click', togglePassword);
+    if (dom.passwordInput) {
+      dom.passwordInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          handleDecrypt();
+        }
+      });
+    }
     dom.resetBtn.addEventListener('click', function () {
       clearResult();
       showToast('Đã làm mới. Bộ nhớ tạm đã được xoá.');

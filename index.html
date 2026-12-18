@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>TNhan Gỡ Khóa Sửa Office</title>
 <meta name="description" content="Gỡ khóa chỉnh sửa (edit protection) cho Excel .xlsx/.xlsm, Word .docx/.docm và PowerPoint .pptx/.pptm. Xử lý cục bộ 100% trên trình duyệt, không tải file lên mạng.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="theme-color" content="#0f766e">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -61,7 +61,7 @@
       </article>
       <article class="feature-card">
         <h3 class="feature-title">Giới hạn</h3>
-        <p class="feature-text">Không xử lý mật khẩu mở file (AES) hay định dạng cũ .xls/.doc/.ppt.</p>
+        <p class="feature-text">Không dò hay phá mật khẩu đã quên. Gỡ được mật khẩu mở file khi bạn nhập đúng mật khẩu gốc; không hỗ trợ định dạng cũ .xls/.doc/.ppt.</p>
       </article>
       <article class="feature-card">
         <h3 class="feature-title">Cam kết</h3>
@@ -70,6 +70,33 @@
     </div>
 
     <p id="error-box" class="alert alert-error is-hidden" role="alert"></p>
+  </section>
+
+  <section id="decrypt-card" class="card is-hidden" aria-labelledby="decrypt-title">
+    <h2 id="decrypt-title" class="card-title">File được mở bằng mật khẩu</h2>
+    <p class="note">File này đặt mật khẩu khi mở. Nhập đúng mật khẩu gốc để gỡ mật khẩu; công cụ không dò hay phá mật khẩu.</p>
+
+    <div class="output-name">
+      <label class="output-name-label" for="password-input">Mật khẩu mở file</label>
+      <div class="output-name-field">
+        <input id="password-input" class="output-name-input" type="password" autocomplete="new-password" spellcheck="false" placeholder="Nhập mật khẩu gốc">
+        <button id="password-toggle" class="btn btn-ghost" type="button" aria-label="Hiện mật khẩu">Hiện</button>
+      </div>
+    </div>
+
+    <p class="note">Mật khẩu mở file Office — xử lý cục bộ trên trình duyệt, không gửi lên mạng.</p>
+
+    <div id="decrypt-progress" class="progress is-hidden">
+      <span id="decrypt-progress-text" class="progress-text">0%</span>
+      <progress id="decrypt-progress-bar" class="progress-bar" value="0" max="100"></progress>
+    </div>
+
+    <p id="decrypt-error" class="alert alert-error is-hidden" role="alert"></p>
+
+    <div class="actions">
+      <button id="decrypt-btn" class="btn btn-primary" type="button">Giải mã &amp; kiểm tra file</button>
+      <button id="decrypt-cancel-btn" class="btn btn-ghost is-hidden" type="button">Hủy</button>
+    </div>
   </section>
 
   <section id="result-card" class="card is-hidden" aria-labelledby="step-2">
@@ -111,6 +138,7 @@
     <p id="no-locks" class="note is-hidden">File này không có khóa chỉnh sửa.</p>
 
     <div class="actions">
+      <button id="download-decrypted-btn" class="btn btn-primary is-hidden" type="button">Tải file đã gỡ mật khẩu mở</button>
       <button id="unlock-btn" class="btn btn-primary" type="button" disabled>Gỡ khóa đã chọn &amp; tải file</button>
       <button id="reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
     </div>
@@ -175,7 +203,7 @@
 </main>
 
 <footer class="site-footer">
-  <p>TNhan Gỡ Khóa Sửa Office — phạm vi: gỡ khóa chỉnh sửa (edit protection) trên tài liệu OOXML (.xlsx, .xlsm, .docx, .docm, .pptx, .pptm) do bạn quản lý. Không hỗ trợ file đặt mật khẩu mở file (AES) hay định dạng cũ .xls/.doc/.ppt.</p>
+  <p>TNhan Gỡ Khóa Sửa Office — phạm vi: gỡ khóa chỉnh sửa (edit protection) trên tài liệu OOXML (.xlsx, .xlsm, .docx, .docm, .pptx, .pptm) do bạn quản lý. Không dò/phá mật khẩu đã quên; chỉ gỡ mật khẩu mở file khi bạn nhập đúng mật khẩu gốc. Không hỗ trợ định dạng cũ .xls/.doc/.ppt.</p>
   <p class="footer-links">
     <a href="https://trannhantre349-netizen.github.io/tnhan-rescue/" target="_blank" rel="noopener noreferrer">TNhan Rescue</a>
     <span aria-hidden="true">·</span>
@@ -190,6 +218,8 @@
 </noscript>
 
 <script src="./vendor/jszip.min.js"></script>
+<script src="./js/cfb-reader.js"></script>
+<script src="./js/office-crypto.js"></script>
 <script src="./js/office-unlock.js"></script>
 <script src="./js/app.js"></script>
 </body>
