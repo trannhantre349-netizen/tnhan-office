@@ -675,9 +675,247 @@ body {
   color: var(--danger);
 }
 
+/* ----------------------------- Mode switch ----------------------------- */
+
+.mode-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin: 0 0 16px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.mode-btn {
+  padding: 8px 16px;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.mode-btn.is-active {
+  color: var(--brand-contrast);
+  background: var(--brand);
+}
+
+.mode-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* --------------------------- Batch options ----------------------------- */
+
+.options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.option-item {
+  padding: 10px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.option-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.option-check {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 3px 0 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.option-text {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
+.option-text strong {
+  color: var(--text);
+}
+
+/* ------------------------------ Queue list ----------------------------- */
+
+.queue {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.queue-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.queue-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.queue-name {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.queue-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8a5a00;
+  background: #fff5e0;
+  border: 1px solid #e0a800;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .queue-badge {
+    color: #ffd479;
+    background: #33290f;
+    border-color: #b8860b;
+  }
+}
+
+:root[data-theme="dark"] .queue-badge {
+  color: #ffd479;
+  background: #33290f;
+  border-color: #b8860b;
+}
+
+.queue-meta {
+  margin: 3px 0 0;
+  font-size: 0.76rem;
+  color: var(--text-soft);
+}
+
+.queue-status {
+  font-weight: 600;
+}
+
+.queue-status.is-pending {
+  color: var(--text-soft);
+}
+
+.queue-status.is-processing {
+  color: var(--brand);
+}
+
+.queue-status.is-done {
+  color: var(--ok);
+}
+
+.queue-status.is-noprotect {
+  color: var(--text-soft);
+}
+
+.queue-status.is-error {
+  color: var(--danger);
+}
+
+.queue-note {
+  margin: 3px 0 0;
+  font-size: 0.76rem;
+  color: var(--text-soft);
+  word-break: break-word;
+}
+
+.queue-remove {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1;
+  color: var(--text-soft);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.queue-remove:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.queue-remove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ------------------------------ Progress ------------------------------- */
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.progress-text {
+  flex: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+.progress-bar {
+  flex: 1 1 auto;
+  height: 8px;
+  accent-color: var(--brand);
+}
+
+.dropzone.is-disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* ------------------------------- Mobile -------------------------------- */
 
 @media (max-width: 480px) {
+  .mode-switch {
+    display: flex;
+    width: 100%;
+  }
+
+  .mode-btn {
+    flex: 1 1 auto;
+    padding: 8px 10px;
+  }
+
   .site-header {
     padding: 14px 14px 6px;
     flex-wrap: wrap;

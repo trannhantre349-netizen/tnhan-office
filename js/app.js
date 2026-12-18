@@ -36,7 +36,26 @@
     selectNone: document.getElementById('select-none'),
     themeToggle: document.getElementById('theme-toggle'),
     themeLabel: document.getElementById('theme-label'),
-    toast: document.getElementById('toast')
+    toast: document.getElementById('toast'),
+    modeSingle: document.getElementById('mode-single'),
+    modeBatch: document.getElementById('mode-batch'),
+    singleMode: document.getElementById('single-mode'),
+    batchMode: document.getElementById('batch-mode'),
+    optUnprotect: document.getElementById('opt-unprotect'),
+    optHidden: document.getElementById('opt-hidden'),
+    optVeryHidden: document.getElementById('opt-veryhidden'),
+    batchDropzone: document.getElementById('batch-dropzone'),
+    batchFileInput: document.getElementById('batch-file-input'),
+    queueList: document.getElementById('queue-list'),
+    queueEmpty: document.getElementById('queue-empty'),
+    queueProgress: document.getElementById('queue-progress'),
+    progressText: document.getElementById('progress-text'),
+    progressBar: document.getElementById('progress-bar'),
+    batchRunBtn: document.getElementById('batch-run-btn'),
+    batchCancelBtn: document.getElementById('batch-cancel-btn'),
+    batchClearBtn: document.getElementById('batch-clear-btn'),
+    batchResetBtn: document.getElementById('batch-reset-btn'),
+    batchSummary: document.getElementById('batch-summary')
   };
 
   var state = {
@@ -45,6 +64,40 @@
     analysis: null,
     objectUrls: [],
     busy: false
+  };
+
+  var STATUS_LABEL = {
+    pending: 'Chờ',
+    processing: 'Đang xử lý',
+    done: 'Xong',
+    noprotect: 'Không có khóa',
+    error: 'Lỗi'
+  };
+
+  var EDIT_LOCK_TYPES = {
+    sheetProtection: true,
+    workbookProtection: true,
+    fileSharing: true,
+    documentProtection: true,
+    writeProtection: true,
+    readOnlyRecommended: true,
+    modifyVerifier: true
+  };
+
+  var SHORT_ERROR = {
+    OLE2: 'File cũ (.xls/.doc/.ppt) hoặc đặt mật khẩu mở file (AES).',
+    INVALID: 'Không phải tài liệu Office OOXML hợp lệ.',
+    EMPTY: 'File rỗng hoặc không đọc được nội dung.',
+    UNLOCK_FAILED: 'Không gỡ được khóa nào trên file này.',
+    NO_ZIP_LIB: 'Thiếu thư viện JSZip để đọc file nén.'
+  };
+
+  var batch = {
+    mode: 'single',
+    items: [],
+    running: false,
+    controller: null,
+    seq: 0
   };
 
   var toastTimer = null;
@@ -61,7 +114,7 @@
     if (el) el.textContent = text;
   }
 
-  function formatSize(bytes) {
+  function formatBytes(bytes) {
     if (!isFinite(bytes) || bytes < 0) return '—';
     if (bytes < 1024) return bytes + ' B';
     var units = ['KB', 'MB', 'GB'];
@@ -215,7 +268,7 @@
 
   function renderFileInfo(file, analysis, ext) {
     setText(dom.metaName, file.name);
-    setText(dom.metaSize, formatSize(file.size) + ' (' + file.size.toLocaleString('vi-VN') + ' byte)');
+    setText(dom.metaSize, formatBytes(file.size) + ' (' + file.size.toLocaleString('vi-VN') + ' byte)');
     var kindLabel = KIND_LABEL[analysis.kind] || 'Office';
     setText(dom.metaType, kindLabel + ' — ' + U.describeExtension(ext));
     if (dom.outputName) dom.outputName.value = defaultBaseName(file, ext);
@@ -296,9 +349,7 @@
     return ids;
   }
 
-  function downloadResult(buffer, fileName, ext) {
-    var mime = U.MIME_TYPES[ext] || 'application/octet-stream';
-    var blob = new Blob([buffer], { type: mime });
+  function triggerDownload(blob, fileName) {
     var url = URL.createObjectURL(blob);
     trackUrl(url);
 
@@ -310,6 +361,11 @@
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  }
+
+  function downloadResult(buffer, fileName, ext) {
+    var mime = U.MIME_TYPES[ext] || 'application/octet-stream';
+    triggerDownload(new Blob([buffer], { type: mime }), fileName);
   }
 
   function handleUnlock() {
@@ -351,6 +407,428 @@
     }).then(function () {
       setBusy(false);
     });
+  }
+
+  /* ---------------------------- Chế độ hàng loạt ------------------------ */
+
+  function setMode(mode) {
+    batch.mode = mode === 'batch' ? 'batch' : 'single';
+    var single = batch.mode === 'single';
+    show(dom.singleMode, single);
+    show(dom.batchMode, !single);
+    if (dom.modeSingle) {
+      dom.modeSingle.classList.toggle('is-active', single);
+      dom.modeSingle.setAttribute('aria-selected', single ? 'true' : 'false');
+    }
+    if (dom.modeBatch) {
+      dom.modeBatch.classList.toggle('is-active', !single);
+      dom.modeBatch.setAttribute('aria-selected', single ? 'false' : 'true');
+    }
+  }
+
+  function readBatchOptions() {
+    return {
+      removeProtection: !dom.optUnprotect || dom.optUnprotect.checked,
+      showHidden: !dom.optHidden || dom.optHidden.checked,
+      showVeryHidden: !!(dom.optVeryHidden && dom.optVeryHidden.checked)
+    };
+  }
+
+  /**
+   * Suy ra danh sách id khóa cần gỡ từ kết quả phân tích + tùy chọn của cả đợt.
+   * Không viết lại logic XML: chỉ lọc trên các khóa mà office-unlock.js đã phát hiện.
+   */
+  function buildBatchIds(analysis, options) {
+    var stateByName = {};
+    (analysis.sheets || []).forEach(function (sheet) {
+      stateByName[sheet.name] = sheet.state;
+    });
+    var ids = [];
+    (analysis.locks || []).forEach(function (lock) {
+      if (lock.type === 'sheetState') {
+        var state = stateByName[lock.target];
+        if (state === 'hidden' && options.showHidden) ids.push(lock.id);
+        else if (state === 'veryHidden' && options.showVeryHidden) ids.push(lock.id);
+        return;
+      }
+      if (EDIT_LOCK_TYPES[lock.type] && options.removeProtection) ids.push(lock.id);
+    });
+    return ids;
+  }
+
+  function shortError(err) {
+    if (err && err.code && SHORT_ERROR[err.code]) return SHORT_ERROR[err.code];
+    return 'Lỗi khi xử lý file.';
+  }
+
+  function makeAbortError() {
+    var err = new Error('Đã hủy.');
+    err.code = 'ABORT';
+    return err;
+  }
+
+  function nextTick() {
+    return new Promise(function (resolve) { window.setTimeout(resolve, 0); });
+  }
+
+  function addBatchFiles(fileList) {
+    if (batch.running || !fileList || !fileList.length) return;
+    var added = 0;
+    var rejected = 0;
+    for (var i = 0; i < fileList.length; i++) {
+      var file = fileList[i];
+      var ext = U.extensionOf(file.name);
+      batch.seq += 1;
+      var item = {
+        id: 'q' + batch.seq,
+        file: file,
+        ext: ext,
+        status: 'pending',
+        note: '',
+        hasMacro: false,
+        outBuffer: null,
+        outName: '',
+        removedCount: 0
+      };
+      if (ACCEPTED.indexOf(ext) === -1) {
+        item.status = 'error';
+        item.note = 'Định dạng không được hỗ trợ (chỉ nhận .xlsx, .xlsm, .docx, .docm, .pptx, .pptm).';
+        rejected++;
+      } else {
+        added++;
+      }
+      batch.items.push(item);
+    }
+    renderQueue();
+    if (rejected) showToast('Đã bỏ qua ' + rejected + ' file không đúng định dạng.', true);
+    else if (added) showToast('Đã thêm ' + added + ' file vào hàng đợi.');
+  }
+
+  function removeBatchItem(id) {
+    if (batch.running) return;
+    batch.items = batch.items.filter(function (item) { return item.id !== id; });
+    renderQueue();
+  }
+
+  function clearBatch() {
+    if (batch.running) return;
+    batch.items = [];
+    if (dom.batchFileInput) dom.batchFileInput.value = '';
+    setText(dom.batchSummary, '');
+    show(dom.batchSummary, false);
+    renderQueue();
+  }
+
+  function updateBatchButtons() {
+    var count = batch.items.length;
+    var hasRunnable = false;
+    for (var i = 0; i < batch.items.length; i++) {
+      if (ACCEPTED.indexOf(batch.items[i].ext) !== -1) { hasRunnable = true; break; }
+    }
+    if (dom.batchRunBtn) dom.batchRunBtn.disabled = batch.running || !hasRunnable;
+    if (dom.batchClearBtn) dom.batchClearBtn.disabled = batch.running || count === 0;
+    show(dom.batchCancelBtn, batch.running);
+    if (dom.batchDropzone) dom.batchDropzone.classList.toggle('is-disabled', batch.running);
+  }
+
+  function renderQueue() {
+    if (!dom.queueList) return;
+    dom.queueList.textContent = '';
+    show(dom.queueEmpty, batch.items.length === 0);
+    show(dom.queueProgress, batch.running);
+
+    batch.items.forEach(function (item) {
+      var li = document.createElement('li');
+      li.className = 'queue-item';
+
+      var main = document.createElement('div');
+      main.className = 'queue-main';
+
+      var nameRow = document.createElement('p');
+      nameRow.className = 'queue-name';
+      var nameText = document.createElement('span');
+      nameText.className = 'queue-filename';
+      nameText.textContent = item.file.name;
+      nameRow.appendChild(nameText);
+      if (item.hasMacro) {
+        var badge = document.createElement('span');
+        badge.className = 'queue-badge';
+        badge.textContent = 'Macro';
+        nameRow.appendChild(document.createTextNode(' '));
+        nameRow.appendChild(badge);
+      }
+
+      var metaRow = document.createElement('p');
+      metaRow.className = 'queue-meta';
+      metaRow.appendChild(document.createTextNode(formatBytes(item.file.size) + ' · '));
+      var status = document.createElement('span');
+      status.className = 'queue-status is-' + item.status;
+      status.textContent = STATUS_LABEL[item.status] || item.status;
+      metaRow.appendChild(status);
+
+      main.appendChild(nameRow);
+      main.appendChild(metaRow);
+      if (item.note) {
+        var note = document.createElement('p');
+        note.className = 'queue-note';
+        note.textContent = item.note;
+        main.appendChild(note);
+      }
+
+      li.appendChild(main);
+
+      var remove = document.createElement('button');
+      remove.className = 'queue-remove';
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Bỏ file ' + item.file.name);
+      remove.textContent = '✕';
+      remove.disabled = batch.running;
+      remove.addEventListener('click', function () { removeBatchItem(item.id); });
+      li.appendChild(remove);
+
+      dom.queueList.appendChild(li);
+    });
+
+    updateBatchButtons();
+  }
+
+  function setProgress(done, total) {
+    setText(dom.progressText, done + ' / ' + total);
+    if (dom.progressBar) {
+      dom.progressBar.max = total || 1;
+      dom.progressBar.value = done;
+    }
+  }
+
+  function processOne(item, options, signal) {
+    return nextTick().then(function () {
+      if (signal.aborted) throw makeAbortError();
+      return item.file.arrayBuffer();
+    }).then(function (buffer) {
+      if (signal.aborted) throw makeAbortError();
+      return U.analyze(buffer).then(function (analysis) {
+        item.hasMacro = !!analysis.hasMacro;
+        var ids = buildBatchIds(analysis, options);
+        if (!ids.length) {
+          item.status = 'noprotect';
+          item.note = 'Không có khóa khớp tùy chọn đang bật.';
+          return null;
+        }
+        return U.unlock(buffer, ids);
+      });
+    }).then(function (result) {
+      if (!result) return;
+      if (signal.aborted) throw makeAbortError();
+      var removedCount = result.removed.reduce(function (sum, entry) {
+        return sum + entry.count;
+      }, 0);
+      item.status = 'done';
+      item.outBuffer = result.buffer;
+      item.removedCount = removedCount;
+      item.note = 'Đã gỡ ' + removedCount + ' khóa trong ' + result.removed.length + ' phần XML.';
+    });
+  }
+
+  function dedupeName(base, ext, used) {
+    var name = base + '.' + ext;
+    var n = 2;
+    while (used[name.toLowerCase()]) {
+      name = base + ' (' + n + ').' + ext;
+      n++;
+    }
+    used[name.toLowerCase()] = true;
+    return name;
+  }
+
+  function buildAndDownloadZip(items) {
+    var Zip = window.JSZip;
+    var zip = new Zip();
+    var used = {};
+    items.forEach(function (item) {
+      var base = U.sanitizeBaseName(
+        U.outputFileName(item.file.name, item.ext).replace(/\.[A-Za-z0-9]+$/, ''),
+        'file-mo-khoa'
+      );
+      item.outName = dedupeName(base, item.ext, used);
+      zip.file(item.outName, item.outBuffer);
+    });
+    return zip.generateAsync({
+      type: 'blob',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 },
+      platform: 'DOS'
+    }).then(function (blob) {
+      items.forEach(function (item) { item.outBuffer = null; });
+      triggerDownload(blob, 'office-mo-khoa-hang-loat.zip');
+    });
+  }
+
+  function buildBatchSummary(items, doneCount) {
+    var noProtect = 0;
+    var errors = 0;
+    var macro = 0;
+    items.forEach(function (item) {
+      if (item.status === 'noprotect') noProtect++;
+      else if (item.status === 'error') errors++;
+      if (item.hasMacro) macro++;
+    });
+    var text = doneCount + ' file đã gỡ khóa · ' + noProtect + ' không có khóa · ' + errors + ' lỗi.';
+    if (doneCount) text += ' File tải về: office-mo-khoa-hang-loat.zip.';
+    if (macro) {
+      text += ' Lưu ý: ' + macro + ' file trong đợt có chứa macro (VBA) — công cụ giữ nguyên macro, chỉ mở file từ nguồn bạn tin cậy.';
+    }
+    setText(dom.batchSummary, text);
+    show(dom.batchSummary, true);
+  }
+
+  function cancelBatch() {
+    if (batch.controller) batch.controller.abort();
+  }
+
+  async function runBatch() {
+    if (batch.running || !batch.items.length) return;
+    if (!window.JSZip) {
+      showToast('Thiếu thư viện JSZip để đóng gói .zip.', true);
+      return;
+    }
+
+    var options = readBatchOptions();
+    var items = batch.items.slice();
+    items.forEach(function (item) {
+      if (ACCEPTED.indexOf(item.ext) === -1) return; // giữ nguyên dòng lỗi định dạng
+      item.status = 'pending';
+      item.note = '';
+      item.hasMacro = false;
+      item.outBuffer = null;
+      item.outName = '';
+      item.removedCount = 0;
+    });
+
+    var total = items.length;
+    var processed = 0;
+    var aborted = false;
+    batch.running = true;
+    batch.controller = ('AbortController' in window) ? new AbortController() : null;
+    var signal = batch.controller ? batch.controller.signal : { aborted: false };
+
+    setText(dom.batchSummary, '');
+    show(dom.batchSummary, false);
+    show(dom.queueProgress, true);
+    setProgress(0, total);
+    renderQueue();
+
+    try {
+      for (var i = 0; i < items.length; i++) {
+        if (signal.aborted) { aborted = true; break; }
+        var item = items[i];
+        item.status = 'processing';
+        renderQueue();
+        setProgress(processed, total);
+        try {
+          await processOne(item, options, signal);
+        } catch (err) {
+          if (err && err.code === 'ABORT') {
+            if (item.status === 'processing') { item.status = 'pending'; item.note = ''; }
+            aborted = true;
+            break;
+          }
+          item.status = 'error';
+          item.note = shortError(err);
+        }
+        if (signal.aborted) aborted = true;
+        processed++;
+        setProgress(processed, total);
+        renderQueue();
+        if (aborted) break;
+      }
+
+      if (aborted) {
+        setText(dom.batchSummary, 'Đã hủy. Dừng ở ' + processed + '/' + total + ' file.');
+        show(dom.batchSummary, true);
+      } else {
+        var doneItems = items.filter(function (it) { return it.status === 'done'; });
+        if (doneItems.length) {
+          await buildAndDownloadZip(doneItems);
+          buildBatchSummary(items, doneItems.length);
+        } else {
+          buildBatchSummary(items, 0);
+        }
+      }
+    } catch (err) {
+      showToast(shortError(err), true);
+    } finally {
+      batch.running = false;
+      batch.controller = null;
+      show(dom.queueProgress, false);
+      renderQueue();
+    }
+  }
+
+  function resetBatch() {
+    if (batch.controller) batch.controller.abort();
+    batch.items = [];
+    if (dom.optUnprotect) dom.optUnprotect.checked = true;
+    if (dom.optHidden) dom.optHidden.checked = true;
+    if (dom.optVeryHidden) dom.optVeryHidden.checked = false;
+    if (dom.batchFileInput) dom.batchFileInput.value = '';
+    setText(dom.batchSummary, '');
+    show(dom.batchSummary, false);
+    show(dom.queueProgress, false);
+    renderQueue();
+    setMode('single');
+    showToast('Đã làm mới và trở về chế độ 1 file.');
+  }
+
+  function bindBatch() {
+    if (!dom.batchMode) return;
+
+    dom.modeSingle.addEventListener('click', function () {
+      if (!batch.running) setMode('single');
+    });
+    dom.modeBatch.addEventListener('click', function () {
+      if (!batch.running) setMode('batch');
+    });
+
+    dom.batchDropzone.addEventListener('click', function () {
+      if (!batch.running) dom.batchFileInput.click();
+    });
+    dom.batchDropzone.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+        event.preventDefault();
+        if (!batch.running) dom.batchFileInput.click();
+      }
+    });
+    dom.batchFileInput.addEventListener('change', function () {
+      var files = dom.batchFileInput.files;
+      if (files && files.length) addBatchFiles(files);
+      dom.batchFileInput.value = '';
+    });
+
+    ['dragenter', 'dragover'].forEach(function (type) {
+      dom.batchDropzone.addEventListener(type, function (event) {
+        event.preventDefault();
+        if (!batch.running) dom.batchDropzone.classList.add('is-dragover');
+      });
+    });
+    ['dragleave', 'dragend'].forEach(function (type) {
+      dom.batchDropzone.addEventListener(type, function () {
+        dom.batchDropzone.classList.remove('is-dragover');
+      });
+    });
+    dom.batchDropzone.addEventListener('drop', function (event) {
+      event.preventDefault();
+      dom.batchDropzone.classList.remove('is-dragover');
+      if (batch.running) return;
+      var dt = event.dataTransfer;
+      if (dt && dt.files && dt.files.length) addBatchFiles(dt.files);
+    });
+
+    dom.batchRunBtn.addEventListener('click', runBatch);
+    dom.batchCancelBtn.addEventListener('click', cancelBatch);
+    dom.batchClearBtn.addEventListener('click', clearBatch);
+    dom.batchResetBtn.addEventListener('click', resetBatch);
+
+    renderQueue();
   }
 
   /* ------------------------------- Sự kiện ------------------------------ */
@@ -426,8 +904,10 @@
       return;
     }
     setText(dom.themeLabel, THEME_LABEL[currentTheme()]);
+    setMode('single');
     bindDropzone();
     bindButtons();
+    bindBatch();
     updateUnlockState();
     registerServiceWorker();
   }

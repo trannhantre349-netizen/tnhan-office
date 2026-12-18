@@ -38,6 +38,12 @@
 <main id="main" class="wrap">
   <p class="lead">Xử lý cục bộ trên trình duyệt, không tải file lên mạng. Chỉ gỡ khóa chỉnh sửa trên file bạn có quyền quản lý.</p>
 
+  <div class="mode-switch" role="tablist" aria-label="Chế độ xử lý">
+    <button id="mode-single" class="mode-btn is-active" type="button" role="tab" aria-selected="true">1 file</button>
+    <button id="mode-batch" class="mode-btn" type="button" role="tab" aria-selected="false">Hàng loạt (.zip)</button>
+  </div>
+
+  <div id="single-mode">
   <section class="card" aria-labelledby="step-1">
     <h2 id="step-1" class="card-title">1. Chọn file</h2>
 
@@ -111,6 +117,61 @@
 
     <p id="summary" class="alert alert-ok is-hidden" role="status"></p>
   </section>
+  </div>
+
+  <div id="batch-mode" class="is-hidden">
+    <section class="card" aria-labelledby="batch-step-1">
+      <h2 id="batch-step-1" class="card-title">1. Tùy chọn áp dụng cho cả đợt</h2>
+      <ul class="options">
+        <li class="option-item">
+          <label class="option-label">
+            <input id="opt-unprotect" class="option-check" type="checkbox" checked>
+            <span class="option-text"><strong>Gỡ khóa chỉnh sửa</strong> — bảo vệ sheet/workbook, Restrict Editing, read-only, PowerPoint modifyVerifier.</span>
+          </label>
+        </li>
+        <li class="option-item">
+          <label class="option-label">
+            <input id="opt-hidden" class="option-check" type="checkbox" checked>
+            <span class="option-text"><strong>Hiện sheet ẩn (hidden)</strong> — bỏ trạng thái ẩn thường của sheet.</span>
+          </label>
+        </li>
+        <li class="option-item">
+          <label class="option-label">
+            <input id="opt-veryhidden" class="option-check" type="checkbox">
+            <span class="option-text"><strong>Hiện sheet siêu ẩn (veryHidden)</strong> — chỉ bật khi bạn chắc chắn, vì biểu mẫu hay giấu bảng tra/công thức nền.</span>
+          </label>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card" aria-labelledby="batch-step-2">
+      <h2 id="batch-step-2" class="card-title">2. Hàng đợi file</h2>
+
+      <div id="batch-dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="batch-hint">
+        <img class="drop-icon" src="./icons/icon.svg" alt="" width="44" height="44">
+        <p class="drop-main">Kéo thả nhiều file vào đây hoặc bấm để chọn</p>
+        <p id="batch-hint" class="drop-hint">Hỗ trợ: .xlsx, .xlsm, .docx, .docm, .pptx, .pptm (chọn 5–10+ file một lượt)</p>
+        <input id="batch-file-input" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm" multiple>
+      </div>
+
+      <div id="queue-progress" class="progress is-hidden">
+        <span id="progress-text" class="progress-text">0 / 0</span>
+        <progress id="progress-bar" class="progress-bar" value="0" max="1"></progress>
+      </div>
+
+      <p id="queue-empty" class="note">Chưa có file nào trong hàng đợi.</p>
+      <ul id="queue-list" class="queue"></ul>
+
+      <div class="actions">
+        <button id="batch-run-btn" class="btn btn-primary" type="button" disabled>Gỡ khóa &amp; tải .zip</button>
+        <button id="batch-cancel-btn" class="btn btn-ghost is-hidden" type="button">Hủy</button>
+        <button id="batch-clear-btn" class="btn btn-ghost" type="button" disabled>Xóa hàng đợi</button>
+        <button id="batch-reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
+      </div>
+
+      <p id="batch-summary" class="alert alert-ok is-hidden" role="status"></p>
+    </section>
+  </div>
 </main>
 
 <footer class="site-footer">
