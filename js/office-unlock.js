@@ -23,25 +23,33 @@
 
   var MSG = {
     EMPTY: 'File rỗng hoặc không đọc được nội dung.',
-    OLE2: 'File đang đặt mật khẩu mở file (AES) hoặc là định dạng cũ (.xls/.doc) — công cụ chỉ gỡ khóa chỉnh sửa trên .xlsx/.xlsm/.docx/.docm.',
-    INVALID: 'Định dạng không hợp lệ: file không phải tài liệu Office OOXML (.xlsx/.xlsm/.docx/.docm).',
+    OLE2: 'File đang đặt mật khẩu mở file (AES) hoặc là định dạng cũ (.xls/.doc/.ppt) — công cụ chỉ gỡ khóa chỉnh sửa trên .xlsx/.xlsm/.docx/.docm/.pptx/.pptm.',
+    INVALID: 'Định dạng không hợp lệ: file không phải tài liệu Office OOXML (.xlsx/.xlsm/.docx/.docm/.pptx/.pptm).',
     NO_ZIP_LIB: 'Thiếu thư viện JSZip để đọc file nén.',
-    UNLOCK_FAILED: 'Không gỡ được khóa nào trên file này.'
+    UNLOCK_FAILED: 'Không gỡ được khóa nào trên file này.',
+    MACRO: 'File có chứa macro (VBA) — công cụ giữ nguyên macro, chỉ mở file từ nguồn bạn tin cậy.'
   };
 
   var MIME_TYPES = {
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    docm: 'application/vnd.ms-word.document.macroEnabled.12'
+    docm: 'application/vnd.ms-word.document.macroEnabled.12',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    pptm: 'application/vnd.ms-powerpoint.presentation.macroEnabled.12'
   };
 
   var DOC_TYPES = {
     xlsx: 'Bảng tính Excel (.xlsx)',
     xlsm: 'Bảng tính Excel có macro (.xlsm)',
     docx: 'Văn bản Word (.docx)',
-    docm: 'Văn bản Word có macro (.docm)'
+    docm: 'Văn bản Word có macro (.docm)',
+    pptx: 'Bài trình bày PowerPoint (.pptx)',
+    pptm: 'Bài trình bày PowerPoint có macro (.pptm)'
   };
+
+  var SHEET_STATE = 'sheetState';
+  var MACRO_PARTS = ['xl/vbaProject.bin', 'word/vbaProject.bin', 'ppt/vbaProject.bin'];
 
   var ZIP_LIB = null;
 
@@ -99,6 +107,21 @@
     var base = name.replace(/\.[A-Za-z0-9]+$/, '');
     if (!base) base = 'file';
     return base + '-mo-khoa.' + String(ext || '').toLowerCase();
+  }
+
+  /**
+   * Lọc tên file do người dùng nhập: bỏ ký tự điều khiển và ký tự không hợp lệ
+   * trên Windows/macOS (<>:"/\|?*), gọn khoảng trắng, bỏ dấu chấm/khoảng trắng cuối.
+   * Nếu rỗng thì dùng `fallback`.
+   */
+  function sanitizeBaseName(name, fallback) {
+    var value = name === undefined || name === null ? '' : String(name);
+    value = value.replace(/[\u0000-\u001F\u007F]/g, '');
+    value = value.replace(/[<>:"/\\|?*]/g, '');
+    value = value.replace(/\s+/g, ' ').replace(/^\s+/, '');
+    value = value.replace(/[. ]+$/, '');
+    if (!value) value = String(fallback || 'file');
+    return value;
   }
 
   function localName(rawName) {
@@ -301,6 +324,57 @@
     return { xml: out, removed: targets.length };
   }
 
+  /**
+   * Gỡ một thuộc tính (theo local name) khỏi thẻ mở, giữ nguyên mọi thứ khác.
+   */
+  function removeAttribute(openTag, attrName) {
+    var re = /([A-Za-z_][\w.:-]*)\s*=\s*("[^"]*"|'[^']*')/g;
+    var ranges = [];
+    var m;
+    while ((m = re.exec(openTag)) !== null) {
+      if (localName(m[1]) !== attrName) continue;
+      var start = m.index;
+      while (start > 0 && /\s/.test(openTag.charAt(start - 1))) start--;
+      ranges.push([start, m.index + m[0].length]);
+    }
+    if (!ranges.length) return openTag;
+    var out = '';
+    var cursor = 0;
+    for (var i = 0; i < ranges.length; i++) {
+      out += openTag.slice(cursor, ranges[i][0]);
+      cursor = ranges[i][1];
+    }
+    return out + openTag.slice(cursor);
+  }
+
+  /**
+   * Hiện lại một sheet đang ở trạng thái ẩn/siêu ẩn: chỉ gỡ thuộc tính `state`
+   * trên đúng thẻ <sheet ...> có name tương ứng. Giữ nguyên name/sheetId/r:id/ns.
+   */
+  function removeSheetState(xml, sheetName) {
+    var targets = findElements(xml, 'sheet').filter(function (node) {
+      return attrOf(node.attrs, 'name') === sheetName;
+    });
+    if (!targets.length) return { xml: xml, removed: 0 };
+
+    var out = '';
+    var cursor = 0;
+    var removed = 0;
+    for (var i = 0; i < targets.length; i++) {
+      var tag = nextTag(xml, targets[i].start);
+      if (!tag || tag.closing || tag.start !== targets[i].start) continue;
+      var openTag = xml.slice(tag.start, tag.end);
+      var cleaned = removeAttribute(openTag, 'state');
+      if (cleaned === openTag) continue;
+      out += xml.slice(cursor, tag.start);
+      out += cleaned;
+      cursor = tag.end;
+      removed++;
+    }
+    if (!removed) return { xml: xml, removed: 0 };
+    return { xml: out + xml.slice(cursor), removed: removed };
+  }
+
   function isWellFormedXml(xml) {
     if (typeof DOMParser === 'undefined') {
       return xml.indexOf('<parsererror') === -1;
@@ -435,14 +509,17 @@
    * Phân tích file
    * ------------------------------------------------------------------ */
 
-  function makeLock(type, element, part, title, detail) {
+  function makeLock(type, element, part, title, detail, target) {
+    var id = type + '::' + part;
+    if (target) id += '::' + target;
     return {
-      id: type + '::' + part,
+      id: id,
       type: type,
       element: element,
       part: part,
       title: title,
-      detail: detail
+      detail: detail,
+      target: target || ''
     };
   }
 
@@ -453,6 +530,23 @@
       return (relsEntry ? relsEntry.async('string') : Promise.resolve('')).then(function (relsXml) {
         var sheets = parseSheets(workbookXml, relsXml);
         var locks = [];
+
+        sheets.forEach(function (sheet) {
+          var state = String(sheet.state || 'visible');
+          if (state !== 'hidden' && state !== 'veryHidden') return;
+          var label = state === 'veryHidden' ? 'Sheet siêu ẩn' : 'Sheet ẩn';
+          var name = sheet.name || '(không tên)';
+          locks.push(makeLock(
+            SHEET_STATE,
+            SHEET_STATE,
+            workbookPath,
+            'Hiện lại "' + name + '" — ' + label,
+            state === 'veryHidden'
+              ? 'Sheet đang ở trạng thái siêu ẩn (veryHidden); gỡ để hiện lại trong Excel.'
+              : 'Sheet đang ở trạng thái ẩn (hidden); gỡ để hiện lại trong Excel.',
+            name
+          ));
+        });
 
         var tasks = sheets.map(function (sheet) {
           if (!sheet.part) return Promise.resolve();
@@ -559,6 +653,36 @@
     });
   }
 
+  function analyzePowerPoint(zip, presentationEntry) {
+    return presentationEntry.async('string').then(function (presentationXml) {
+      var locks = [];
+      var nodes = findElements(presentationXml, 'modifyVerifier');
+      if (nodes.length) {
+        locks.push(makeLock(
+          'modifyVerifier',
+          'modifyVerifier',
+          presentationEntry.name,
+          'Khóa chỉnh sửa PowerPoint (modifyVerifier)',
+          'Bài trình bày có dấu xác thực sửa đổi; gỡ để mở khóa chỉnh sửa.'
+        ));
+      }
+      return {
+        kind: 'powerpoint',
+        parts: { main: presentationEntry.name },
+        sheets: [],
+        locks: locks
+      };
+    });
+  }
+
+  function detectMacro(zip) {
+    var found = [];
+    MACRO_PARTS.forEach(function (path) {
+      if (findEntry(zip, path)) found.push(path);
+    });
+    return found;
+  }
+
   function analyze(arrayBuffer) {
     var Zip;
     try {
@@ -585,9 +709,22 @@
     return loaded.then(function (zip) {
       var workbookEntry = findEntry(zip, 'xl/workbook.xml');
       var documentEntry = findEntry(zip, 'word/document.xml');
-      if (!workbookEntry && !documentEntry) throw makeError('INVALID', MSG.INVALID);
-      if (workbookEntry) return analyzeExcel(zip, workbookEntry);
-      return analyzeWord(zip, documentEntry);
+      var presentationEntry = findEntry(zip, 'ppt/presentation.xml');
+      if (!workbookEntry && !documentEntry && !presentationEntry) {
+        throw makeError('INVALID', MSG.INVALID);
+      }
+
+      var task;
+      if (workbookEntry) task = analyzeExcel(zip, workbookEntry);
+      else if (documentEntry) task = analyzeWord(zip, documentEntry);
+      else task = analyzePowerPoint(zip, presentationEntry);
+
+      return task.then(function (result) {
+        var macroParts = detectMacro(zip);
+        result.hasMacro = macroParts.length > 0;
+        result.macroParts = macroParts;
+        return result;
+      });
     }, function () {
       throw makeError('INVALID', MSG.INVALID);
     });
@@ -598,12 +735,16 @@
    * ------------------------------------------------------------------ */
 
   function parseLockId(id) {
-    var idx = String(id || '').indexOf('::');
+    var raw = String(id || '');
+    var idx = raw.indexOf('::');
     if (idx === -1) return null;
-    var element = String(id).slice(0, idx);
-    var part = String(id).slice(idx + 2);
+    var element = raw.slice(0, idx);
+    var rest = raw.slice(idx + 2);
+    var sep = rest.indexOf('::');
+    var part = sep === -1 ? rest : rest.slice(0, sep);
+    var target = sep === -1 ? '' : rest.slice(sep + 2);
     if (!element || !part) return null;
-    return { element: element, part: part };
+    return { element: element, part: part, target: target };
   }
 
   function unlock(arrayBuffer, selectedIds) {
@@ -622,7 +763,11 @@
         var parsed = parseLockId(id);
         if (!parsed) return;
         if (!byPart[parsed.part]) { byPart[parsed.part] = []; order.push(parsed.part); }
-        if (byPart[parsed.part].indexOf(parsed.element) === -1) byPart[parsed.part].push(parsed.element);
+        var key = parsed.element + '::' + parsed.target;
+        var exists = byPart[parsed.part].some(function (op) {
+          return op.element + '::' + op.target === key;
+        });
+        if (!exists) byPart[parsed.part].push({ element: parsed.element, target: parsed.target });
       });
 
       var removed = [];
@@ -638,11 +783,13 @@
           }
           return entry.async('string').then(function (originalXml) {
             var next = originalXml;
-            byPart[part].forEach(function (element) {
-              var result = stripElement(next, element);
+            byPart[part].forEach(function (op) {
+              var result = op.element === SHEET_STATE
+                ? removeSheetState(next, op.target)
+                : stripElement(next, op.element);
               next = result.xml;
               if (result.removed > 0) {
-                removed.push({ part: entry.name, element: element, count: result.removed });
+                removed.push({ part: entry.name, element: op.element, count: result.removed });
               }
             });
             if (next === originalXml) return;
@@ -678,9 +825,11 @@
     findElements: findElements,
     isWellFormedXml: isWellFormedXml,
     parseSheets: parseSheets,
+    removeSheetState: removeSheetState,
     extensionOf: extensionOf,
     describeExtension: describeExtension,
     outputFileName: outputFileName,
+    sanitizeBaseName: sanitizeBaseName,
     MIME_TYPES: MIME_TYPES,
     DOC_TYPES: DOC_TYPES,
     MESSAGES: MSG

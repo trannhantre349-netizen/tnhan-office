@@ -7,7 +7,8 @@
   'use strict';
 
   var U = window.OfficeUnlock;
-  var ACCEPTED = ['xlsx', 'xlsm', 'docx', 'docm'];
+  var ACCEPTED = ['xlsx', 'xlsm', 'docx', 'docm', 'pptx', 'pptm'];
+  var KIND_LABEL = { excel: 'Excel', word: 'Word', powerpoint: 'PowerPoint' };
   var THEME_KEY = 'tnhan-office-theme';
   var THEMES = ['auto', 'light', 'dark'];
   var THEME_LABEL = { auto: 'Tự động', light: 'Sáng', dark: 'Tối' };
@@ -21,6 +22,9 @@
     metaName: document.getElementById('meta-name'),
     metaSize: document.getElementById('meta-size'),
     metaType: document.getElementById('meta-type'),
+    macroWarning: document.getElementById('macro-warning'),
+    outputName: document.getElementById('output-name'),
+    outputExt: document.getElementById('output-ext'),
     toolbar: document.getElementById('locks-toolbar'),
     locksCount: document.getElementById('locks-count'),
     locksList: document.getElementById('locks-list'),
@@ -204,11 +208,20 @@
     updateUnlockState();
   }
 
+  function defaultBaseName(file, ext) {
+    var generated = U.outputFileName(file ? file.name : 'file', ext);
+    return U.sanitizeBaseName(generated.replace(/\.[A-Za-z0-9]+$/, ''), 'file-mo-khoa');
+  }
+
   function renderFileInfo(file, analysis, ext) {
     setText(dom.metaName, file.name);
     setText(dom.metaSize, formatSize(file.size) + ' (' + file.size.toLocaleString('vi-VN') + ' byte)');
-    var kindLabel = analysis.kind === 'excel' ? 'Excel' : 'Word';
+    var kindLabel = KIND_LABEL[analysis.kind] || 'Office';
     setText(dom.metaType, kindLabel + ' — ' + U.describeExtension(ext));
+    if (dom.outputName) dom.outputName.value = defaultBaseName(file, ext);
+    setText(dom.outputExt, '.' + ext);
+    setText(dom.macroWarning, U.MESSAGES.MACRO);
+    show(dom.macroWarning, !!analysis.hasMacro);
     show(dom.resultCard, true);
   }
 
@@ -225,10 +238,14 @@
     show(dom.toolbar, false);
     show(dom.noLocks, false);
     show(dom.summary, false);
+    show(dom.macroWarning, false);
     showError('');
     setText(dom.metaName, '—');
     setText(dom.metaSize, '—');
     setText(dom.metaType, '—');
+    setText(dom.macroWarning, '');
+    setText(dom.outputExt, '');
+    if (dom.outputName) dom.outputName.value = '';
     setText(dom.summary, '');
     setText(dom.locksCount, '');
     dom.unlockBtn.disabled = true;
@@ -242,7 +259,7 @@
     var ext = U.extensionOf(file.name);
     if (ACCEPTED.indexOf(ext) === -1) {
       clearResult();
-      showError('Chỉ hỗ trợ file .xlsx, .xlsm, .docx hoặc .docm.');
+      showError('Chỉ hỗ trợ file .xlsx, .xlsm, .docx, .docm, .pptx hoặc .pptm.');
       showToast('Định dạng file không được hỗ trợ.', true);
       return;
     }
@@ -305,7 +322,10 @@
     }
 
     var ext = U.extensionOf(state.file ? state.file.name : '');
-    var outName = U.outputFileName(state.file ? state.file.name : 'file', ext);
+    var fallback = defaultBaseName(state.file, ext);
+    var base = U.sanitizeBaseName(dom.outputName ? dom.outputName.value : '', fallback);
+    if (dom.outputName) dom.outputName.value = base;
+    var outName = base + '.' + ext;
 
     setBusy(true);
     show(dom.summary, false);

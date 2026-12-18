@@ -192,6 +192,36 @@ body {
   color: var(--brand);
 }
 
+.header-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.header-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-link {
+  padding: 6px 11px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--brand);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.nav-link:hover {
+  border-color: var(--brand);
+  background: var(--ok-soft);
+}
+
 /* -------------------------------- Layout ------------------------------- */
 
 .wrap {
@@ -272,6 +302,36 @@ body {
   color: var(--text-soft);
 }
 
+/* ---------------------------- Feature cards ---------------------------- */
+
+.feature-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.feature-card {
+  padding: 12px 13px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.feature-title {
+  margin: 0 0 4px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--brand);
+}
+
+.feature-text {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
 /* ---------------------------- File metadata ---------------------------- */
 
 .file-meta {
@@ -302,6 +362,59 @@ body {
   font-weight: 600;
   word-break: break-word;
   min-width: 0;
+}
+
+/* --------------------------- Output filename --------------------------- */
+
+.output-name {
+  margin: 0 0 14px;
+}
+
+.output-name-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+.output-name-field {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.output-name-field:focus-within {
+  border-color: var(--brand);
+}
+
+.output-name-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+}
+
+.output-name-input:focus-visible {
+  outline: none;
+}
+
+.output-name-ext {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-soft);
+  background: var(--surface-soft);
+  border-left: 1px solid var(--border);
 }
 
 /* -------------------------------- Locks -------------------------------- */
@@ -479,6 +592,26 @@ body {
   margin-top: 14px;
 }
 
+.alert-warn {
+  color: #8a5a00;
+  background: #fff5e0;
+  border-color: #e0a800;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .alert-warn {
+    color: #ffd479;
+    background: #33290f;
+    border-color: #b8860b;
+  }
+}
+
+:root[data-theme="dark"] .alert-warn {
+  color: #ffd479;
+  background: #33290f;
+  border-color: #b8860b;
+}
+
 /* -------------------------------- Toast -------------------------------- */
 
 .toast {
@@ -517,6 +650,23 @@ body {
   color: var(--text-soft);
 }
 
+.footer-links {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.footer-links a {
+  color: var(--brand);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.footer-links a:hover {
+  text-decoration: underline;
+}
+
 .noscript {
   margin: 0 auto;
   max-width: 780px;
@@ -530,6 +680,16 @@ body {
 @media (max-width: 480px) {
   .site-header {
     padding: 14px 14px 6px;
+    flex-wrap: wrap;
+  }
+
+  .header-side {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .feature-cards {
+    grid-template-columns: 1fr;
   }
 
   .wrap {
