@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Biểu tượng gỡ khóa chỉnh sửa tài liệu">
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#0f766e"/>
+  <path d="M20 12h16l10 10v30H20z" fill="#ffffff" opacity="0.95"/>
+  <path d="M36 12v10h10z" fill="#0f766e" opacity="0.35"/>
+  <g fill="none" stroke="#0f766e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M26 40v-6a6 6 0 0 1 9.6-4.8"/>
+    <path d="M42 40v-3.4"/>
+  </g>
+  <rect x="24" y="39" width="20" height="15" rx="3.5" fill="#0f766e"/>
+  <circle cx="34" cy="45" r="2.6" fill="#ffffff"/>
+  <rect x="32.8" y="45.6" width="2.4" height="4.6" rx="1.2" fill="#ffffff"/>
+</svg>

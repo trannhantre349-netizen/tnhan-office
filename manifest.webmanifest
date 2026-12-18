@@ -1,0 +1,28 @@
+{
+  "name": "TNhan Gỡ Khóa Sửa Office",
+  "short_name": "TNhan Office",
+  "description": "Gỡ khóa chỉnh sửa (edit protection) cho Excel .xlsx/.xlsm và Word .docx/.docm, xử lý cục bộ 100% trên trình duyệt.",
+  "lang": "vi",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#eef2f5",
+  "theme_color": "#0f766e",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

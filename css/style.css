@@ -1,0 +1,574 @@
+/* ==========================================================================
+   TNhan Gỡ Khóa Sửa Office — giao diện gọn, desktop + mobile
+   Không dùng inline style, không phụ thuộc CDN hay font ngoài.
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #eef2f5;
+  --bg-accent: #dde6ec;
+  --surface: #ffffff;
+  --surface-soft: #f6f8fa;
+  --border: #d6dee5;
+  --text: #16222b;
+  --text-soft: #566673;
+  --brand: #0f766e;
+  --brand-strong: #0b5d57;
+  --brand-contrast: #ffffff;
+  --danger: #b3261e;
+  --danger-soft: #fdecea;
+  --ok: #14663f;
+  --ok-soft: #e7f5ee;
+  --shadow: 0 1px 2px rgba(16, 32, 45, 0.06), 0 8px 24px rgba(16, 32, 45, 0.07);
+  --radius: 14px;
+  --radius-sm: 9px;
+  --focus: #f59e0b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1519;
+    --bg-accent: #131c22;
+    --surface: #18222a;
+    --surface-soft: #1d2932;
+    --border: #2c3a45;
+    --text: #e7eef3;
+    --text-soft: #9fb1bd;
+    --brand: #2dd4bf;
+    --brand-strong: #5eead4;
+    --brand-contrast: #08201d;
+    --danger: #ff8a80;
+    --danger-soft: #33201f;
+    --ok: #6ee7b7;
+    --ok-soft: #14302a;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 26px rgba(0, 0, 0, 0.35);
+    --focus: #fbbf24;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1519;
+  --bg-accent: #131c22;
+  --surface: #18222a;
+  --surface-soft: #1d2932;
+  --border: #2c3a45;
+  --text: #e7eef3;
+  --text-soft: #9fb1bd;
+  --brand: #2dd4bf;
+  --brand-strong: #5eead4;
+  --brand-contrast: #08201d;
+  --danger: #ff8a80;
+  --danger-soft: #33201f;
+  --ok: #6ee7b7;
+  --ok-soft: #14302a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 26px rgba(0, 0, 0, 0.35);
+  --focus: #fbbf24;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  min-height: 100vh;
+  background: linear-gradient(180deg, var(--bg) 0%, var(--bg-accent) 100%);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  padding: 10px 16px;
+  background: var(--brand);
+  color: var(--brand-contrast);
+  border-radius: 0 0 var(--radius-sm) 0;
+  z-index: 20;
+}
+
+.skip-link:focus {
+  left: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ------------------------------- Header -------------------------------- */
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 18px 18px 8px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-logo {
+  flex: none;
+  width: 34px;
+  height: 34px;
+}
+
+.brand-text {
+  min-width: 0;
+}
+
+.brand-name {
+  margin: 0;
+  font-size: 1.06rem;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.brand-sub {
+  margin: 1px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+.icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+/* -------------------------------- Layout ------------------------------- */
+
+.wrap {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 4px 18px 24px;
+}
+
+.lead {
+  margin: 6px 0 18px;
+  padding: 12px 14px;
+  font-size: 0.86rem;
+  color: var(--text-soft);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.card {
+  padding: 18px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.card-title {
+  margin: 0 0 14px;
+  font-size: 0.94rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-soft);
+}
+
+/* ------------------------------ Dropzone ------------------------------- */
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 30px 16px;
+  text-align: center;
+  background: var(--surface-soft);
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dropzone:hover,
+.dropzone:focus-visible {
+  border-color: var(--brand);
+}
+
+.dropzone.is-dragover {
+  border-color: var(--brand);
+  background: var(--ok-soft);
+}
+
+.drop-icon {
+  width: 44px;
+  height: 44px;
+  opacity: 0.9;
+}
+
+.drop-main {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.drop-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-soft);
+}
+
+/* ---------------------------- File metadata ---------------------------- */
+
+.file-meta {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.file-meta-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 3px 0;
+}
+
+.file-meta-row dt {
+  flex: none;
+  width: 108px;
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+.file-meta-row dd {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  word-break: break-word;
+  min-width: 0;
+}
+
+/* -------------------------------- Locks -------------------------------- */
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.toolbar-count {
+  font-size: 0.78rem;
+  color: var(--text-soft);
+  margin-right: auto;
+}
+
+.link-btn {
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--brand);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  border-color: var(--brand);
+}
+
+.locks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lock-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 11px 13px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--brand);
+  border-radius: var(--radius-sm);
+}
+
+.lock-item:has(input:not(:checked)) {
+  opacity: 0.55;
+  border-left-color: var(--border);
+}
+
+.lock-check {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 3px 0 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.lock-body {
+  min-width: 0;
+}
+
+.lock-label {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  word-break: break-word;
+}
+
+.lock-detail {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-soft);
+  word-break: break-word;
+}
+
+.lock-part {
+  display: block;
+  margin-top: 3px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.72rem;
+  color: var(--text-soft);
+  word-break: break-all;
+}
+
+.note {
+  margin: 0 0 14px;
+  padding: 11px 13px;
+  font-size: 0.86rem;
+  color: var(--text-soft);
+  background: var(--surface-soft);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+}
+
+/* ------------------------------- Actions ------------------------------- */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.btn {
+  flex: 1 1 190px;
+  padding: 12px 16px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-primary {
+  background: var(--brand);
+  color: var(--brand-contrast);
+  border-color: var(--brand);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--brand-strong);
+}
+
+.btn-ghost {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+  flex: 0 1 auto;
+}
+
+.btn-ghost:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* -------------------------------- Alerts ------------------------------- */
+
+.alert {
+  margin: 12px 0 0;
+  padding: 11px 13px;
+  font-size: 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  word-break: break-word;
+}
+
+.alert-error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.alert-ok {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: var(--ok);
+  margin-top: 14px;
+}
+
+/* -------------------------------- Toast -------------------------------- */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  max-width: min(92vw, 460px);
+  padding: 11px 16px;
+  font-size: 0.85rem;
+  color: var(--brand-contrast);
+  background: var(--brand);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  z-index: 30;
+  text-align: center;
+  word-break: break-word;
+}
+
+.toast.is-error {
+  background: var(--danger);
+}
+
+/* -------------------------------- Footer ------------------------------- */
+
+.site-footer {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 0 18px 28px;
+}
+
+.site-footer p {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
+.noscript {
+  margin: 0 auto;
+  max-width: 780px;
+  padding: 12px 18px;
+  font-size: 0.85rem;
+  color: var(--danger);
+}
+
+/* ------------------------------- Mobile -------------------------------- */
+
+@media (max-width: 480px) {
+  .site-header {
+    padding: 14px 14px 6px;
+  }
+
+  .wrap {
+    padding: 4px 14px 20px;
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .brand-logo {
+    width: 28px;
+    height: 28px;
+  }
+
+  .brand-name {
+    font-size: 0.98rem;
+  }
+
+  .dropzone {
+    padding: 24px 12px;
+  }
+
+  .btn {
+    flex: 1 1 100%;
+  }
+
+  .file-meta-row {
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .file-meta-row dt {
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
