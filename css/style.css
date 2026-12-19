@@ -1043,6 +1043,17 @@ body {
   flex: 1 1 auto;
 }
 
+.sanitize-groups,
+.sanitize-group {
+  min-width: 0;
+}
+
+.sanitize-group {
+  margin: 14px 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
 .repair-view {
   min-width: 0;
 }

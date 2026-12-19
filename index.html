@@ -46,6 +46,7 @@
     <button id="tab-compress-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-compress">Nén ảnh</button>
     <button id="tab-vn-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-vn">Chuyển mã TV</button>
     <button id="tab-repair-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-repair">Sửa lỗi &amp; In ấn</button>
+    <button id="tab-sanitize-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-sanitize">Gửi an toàn</button>
   </div>
 
   <div id="tab-unlock" class="tab-panel" role="tabpanel" aria-labelledby="tab-unlock-btn">
@@ -560,6 +561,37 @@
       </section>
     </section>
   </div>
+
+  <div id="tab-sanitize" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-sanitize-btn">
+    <section class="card" aria-labelledby="sanitize-title">
+      <h2 id="sanitize-title" class="card-title">Gửi an toàn</h2>
+      <p class="note">Kiểm tra và dọn các thành phần được chọn ngay trên thiết bị. Tệp không được tải lên mạng.</p>
+      <div class="actions"><label class="btn btn-ghost" for="sanitize-file">Chọn file Office</label><input id="sanitize-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm"><button id="sanitize-use-open" class="btn btn-ghost" type="button">Dùng file đang mở ở tab 1</button></div>
+      <p id="sanitize-file-name" class="note">Chưa chọn file.</p>
+      <p id="sanitize-error" class="alert alert-error is-hidden" role="alert"></p>
+      <div id="sanitize-findings" class="breakdown" aria-live="polite"></div>
+      <div id="sanitize-groups" class="sanitize-groups is-hidden">
+        <section id="sanitize-macro-group" class="sanitize-group is-hidden"><h3 class="sub-title">Gỡ Macro &amp; Liên kết ngoài</h3>
+          <label id="sanitize-macro-option" class="option-label is-hidden"><input id="sanitize-macros" type="checkbox"> Gỡ macro và đổi sang định dạng không macro</label>
+          <label id="sanitize-links-option" class="option-label is-hidden"><input id="sanitize-links" type="checkbox"> Gỡ Liên kết ngoài</label>
+          <label id="sanitize-connections-option" class="option-label is-hidden"><input id="sanitize-connections" type="checkbox"> Gỡ connections và queryTables</label>
+          <p id="sanitize-active-warning" class="note is-hidden">Nút hoặc ActiveX có thể ngừng chạy sau khi gỡ macro.</p>
+        </section>
+        <section id="sanitize-final-group" class="sanitize-group is-hidden"><h3 class="sub-title">Gỡ cờ Mark as Final</h3><label class="option-label"><input id="sanitize-mark-final" type="checkbox"> Gỡ _MarkAsFinal, giữ các thuộc tính tùy chỉnh khác</label></section>
+        <section id="sanitize-word-group" class="sanitize-group is-hidden"><h3 class="sub-title">Dọn tồn dư Word / PowerPoint</h3>
+          <label id="sanitize-track-option" class="option-label is-hidden"><input id="sanitize-track" type="checkbox"> Chấp nhận Track Changes</label>
+          <label id="sanitize-comments-option" class="option-label is-hidden"><input id="sanitize-comments" type="checkbox"> Xóa Comments</label>
+          <label id="sanitize-fonts-option" class="option-label is-hidden"><input id="sanitize-fonts" type="checkbox"> Gỡ font nhúng PowerPoint</label>
+          <label id="sanitize-notes-option" class="option-label is-hidden"><input id="sanitize-notes" type="checkbox"> Xóa Speaker Notes</label>
+          <button id="sanitize-extract-notes" class="btn btn-ghost is-hidden" type="button">Trích Speaker Notes (.txt)</button>
+        </section>
+      </div>
+      <div class="actions"><button id="sanitize-run" class="btn btn-primary" type="button" disabled>Dọn mục đã chọn và tải file</button><button id="sanitize-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+      <p id="sanitize-result" class="alert alert-ok is-hidden" role="status"></p>
+      <div id="sanitize-report" class="breakdown" aria-live="polite"></div>
+      <button id="sanitize-download" class="btn btn-primary is-hidden" type="button">Tải file đã dọn</button>
+    </section>
+  </div>
 </main>
 
 <footer class="site-footer">
@@ -579,6 +611,7 @@
 <script src="./js/office-optimize.js"></script>
 <script src="./js/office-unlock.js"></script>
 <script src="./js/office-repair.js"></script>
+<script src="./js/office-sanitize.js"></script>
 <script src="./js/vn-encoding.js"></script>
 <script src="./js/app.js"></script>
 </body>

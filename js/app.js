@@ -13,6 +13,7 @@
   var Optimize = window.OfficeOptimize;
   var VnEncoding = window.VnEncoding;
   var Repair = window.OfficeRepair;
+  var Sanitize = window.OfficeSanitize;
   var ACCEPTED = ['xlsx', 'xlsm', 'docx', 'docm', 'pptx', 'pptm'];
   var LEGACY_STREAMS = ['Workbook', 'Book', 'WordDocument', 'PowerPoint Document'];
   var ENCRYPT_TAB_MSG = 'File này đặt mật khẩu mở file — hãy chuyển sang tab "Gỡ khóa & Sheet ẩn" và nhập mật khẩu gốc để xử lý.';
@@ -196,8 +197,17 @@
     vnExport: document.getElementById('vn-export'),
     vnReset: document.getElementById('vn-reset'),
     tabRepairBtn: document.getElementById('tab-repair-btn'),
-    tabRepair: document.getElementById('tab-repair')
+    tabRepair: document.getElementById('tab-repair'),
+    tabSanitizeBtn: document.getElementById('tab-sanitize-btn'),
+    tabSanitize: document.getElementById('tab-sanitize')
   };
+
+  var sanitizeDom = {};
+  ['file','useOpen','fileName','error','findings','groups','macroGroup','macroOption','macros','linksOption','links','connectionsOption','connections','activeWarning','finalGroup','markFinal','wordGroup','trackOption','track','commentsOption','comments','fontsOption','fonts','notesOption','notes','extractNotes','run','reset','result','report','download'].forEach(function (key) {
+    var id = 'sanitize-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+    sanitizeDom[key] = document.getElementById(id);
+  });
+  var sanitizeState = { file: null, buffer: null, found: null, blob: null, notesBlob: null, extension: '', outputExtension: '' };
 
   var repairDom = {};
   ['bloatFile','bloatUseOpen','bloatFileName','removeCalcchain','removeRefnames','removePrintArea','bloatAnalyze','bloatReset','bloatError','bloatReport','bloatDownload',
@@ -1483,7 +1493,7 @@
   }
 
   function setTab(tab) {
-    if (['inspect', 'media', 'metadata', 'compress', 'vn', 'repair'].indexOf(tab) === -1) tab = 'unlock';
+    if (['inspect', 'media', 'metadata', 'compress', 'vn', 'repair', 'sanitize'].indexOf(tab) === -1) tab = 'unlock';
     var previous = tabs.active;
     tabs.active = tab;
     if (previous === 'media' && tab !== 'media') releaseMediaUrls();
@@ -1495,6 +1505,7 @@
     var isCompress = tab === 'compress';
     var isVn = tab === 'vn';
     var isRepair = tab === 'repair';
+    var isSanitize = tab === 'sanitize';
 
     show(dom.tabUnlock, isUnlock);
     show(dom.tabInspect, isInspect);
@@ -1503,6 +1514,7 @@
     show(dom.tabCompress, isCompress);
     show(dom.tabVn, isVn);
     show(dom.tabRepair, isRepair);
+    show(dom.tabSanitize, isSanitize);
 
     toggleTabButton(dom.tabUnlockBtn, isUnlock);
     toggleTabButton(dom.tabInspectBtn, isInspect);
@@ -1511,6 +1523,7 @@
     toggleTabButton(dom.tabCompressBtn, isCompress);
     toggleTabButton(dom.tabVnBtn, isVn);
     toggleTabButton(dom.tabRepairBtn, isRepair);
+    toggleTabButton(dom.tabSanitizeBtn, isSanitize);
 
     if (isMedia && mediaState.loaded) renderMediaList();
   }
@@ -2677,6 +2690,151 @@
     repairDom.fixTextDownload.addEventListener('click', function () { if (repairState.textBlob && repairState.fixFile) downloadBlob(repairState.textBlob, U.sanitizeBaseName(repairState.fixFile.name.replace(/\.[^.]+$/, ''), 'tai-lieu') + '-trich-xuat.txt', 'txt'); });
   }
 
+  function sanitizeSetOption(row, input, visible) {
+    show(row, visible);
+    if (!visible) input.checked = false;
+  }
+
+  function sanitizeUpdateRun() {
+    sanitizeDom.run.disabled = !sanitizeState.file || ![
+      sanitizeDom.macros, sanitizeDom.links, sanitizeDom.connections, sanitizeDom.markFinal,
+      sanitizeDom.track, sanitizeDom.comments, sanitizeDom.fonts, sanitizeDom.notes
+    ].some(function (input) { return input.checked; });
+  }
+
+  function sanitizeShowTargets(found) {
+    var hasMacro = found.macros.length > 0;
+    var hasLinks = found.externalLinks > 0;
+    var hasConnections = found.connections > 0 || found.queryTables > 0;
+    var hasFinal = found.markAsFinal;
+    var hasTrack = found.insertions > 0 || found.deletions > 0 || found.trackRevisions > 0;
+    var hasComments = found.comments > 0;
+    var hasFonts = found.embeddedFonts > 0;
+    var hasNotes = found.notesSlides > 0;
+    var anyMacro = hasMacro || hasLinks || hasConnections;
+    var anyWord = hasTrack || hasComments || hasFonts || hasNotes;
+    show(sanitizeDom.macroGroup, anyMacro);
+    show(sanitizeDom.finalGroup, hasFinal);
+    show(sanitizeDom.wordGroup, anyWord);
+    show(sanitizeDom.groups, anyMacro || hasFinal || anyWord);
+    sanitizeSetOption(sanitizeDom.macroOption, sanitizeDom.macros, hasMacro);
+    sanitizeSetOption(sanitizeDom.linksOption, sanitizeDom.links, hasLinks);
+    sanitizeSetOption(sanitizeDom.connectionsOption, sanitizeDom.connections, hasConnections);
+    sanitizeSetOption(sanitizeDom.trackOption, sanitizeDom.track, hasTrack);
+    sanitizeSetOption(sanitizeDom.commentsOption, sanitizeDom.comments, hasComments);
+    sanitizeSetOption(sanitizeDom.fontsOption, sanitizeDom.fonts, hasFonts);
+    sanitizeSetOption(sanitizeDom.notesOption, sanitizeDom.notes, hasNotes);
+    show(sanitizeDom.activeWarning, hasMacro && (found.activeX.length || found.ctrlProps.length));
+    show(sanitizeDom.extractNotes, hasNotes && found.notesWithText > 0);
+    var lines = [
+      'Macro: ' + found.macros.length + ' thành phần',
+      'ActiveX: ' + found.activeX.length + '; ctrlProps: ' + found.ctrlProps.length,
+      'Liên kết ngoài: ' + found.externalLinks + '; connections: ' + found.connections + '; queryTables: ' + found.queryTables,
+      '_MarkAsFinal: ' + (found.markAsFinal ? 'có' : 'không'),
+      'Track Changes: thêm ' + found.insertions + ', xóa ' + found.deletions + ', trackRevisions ' + found.trackRevisions,
+      'Comments: ' + found.comments,
+      'Font nhúng: ' + found.embeddedFonts + ' (' + formatBytes(found.embeddedFontBytes) + ')',
+      'Speaker Notes: ' + found.notesWithText + '/' + found.notesSlides + ' có chữ'
+    ];
+    sanitizeDom.findings.textContent = '';
+    lines.forEach(function (line) { var p = document.createElement('p'); p.className = 'breakdown-item'; p.textContent = line; sanitizeDom.findings.appendChild(p); });
+    sanitizeUpdateRun();
+  }
+
+  async function sanitizeLoadFile(file) {
+    sanitizeReset();
+    if (!file) return;
+    sanitizeState.file = file;
+    setText(sanitizeDom.fileName, file.name);
+    try {
+      var buffer = await file.arrayBuffer();
+      if (U.sniff(new Uint8Array(buffer)) === 'ole2') {
+        var cls = classifyOle2(buffer);
+        if (cls.kind === 'encrypted' || cls.kind === 'legacy') { setTab('unlock'); handleFile(file); return; }
+        sanitizeState.file = null; setText(sanitizeDom.error, cls.message); show(sanitizeDom.error, true); return;
+      }
+      var ext = U.extensionOf(file.name);
+      if (ACCEPTED.indexOf(ext) < 0) throw new Error('Chỉ hỗ trợ tài liệu Office OOXML .xlsx/.xlsm/.docx/.docm/.pptx/.pptm.');
+      sanitizeState.buffer = buffer;
+      sanitizeState.extension = ext;
+      sanitizeState.found = await Sanitize.inspectSanitizeTargets(buffer);
+      sanitizeShowTargets(sanitizeState.found);
+      setText(sanitizeDom.error, ''); show(sanitizeDom.error, false);
+    } catch (err) {
+      sanitizeState.file = null;
+      setText(sanitizeDom.error, err && err.message || 'Không thể kiểm tra file.'); show(sanitizeDom.error, true);
+    }
+  }
+
+  function sanitizeReset() {
+    sanitizeState = { file: null, buffer: null, found: null, blob: null, notesBlob: null, extension: '', outputExtension: '' };
+    sanitizeDom.file.value = '';
+    setText(sanitizeDom.fileName, 'Chưa chọn file.');
+    sanitizeDom.findings.textContent = ''; sanitizeDom.report.textContent = '';
+    setText(sanitizeDom.error, ''); setText(sanitizeDom.result, '');
+    show(sanitizeDom.error, false); show(sanitizeDom.result, false); show(sanitizeDom.groups, false); show(sanitizeDom.download, false);
+    [sanitizeDom.macroGroup, sanitizeDom.finalGroup, sanitizeDom.wordGroup, sanitizeDom.macroOption, sanitizeDom.linksOption, sanitizeDom.connectionsOption, sanitizeDom.activeWarning, sanitizeDom.trackOption, sanitizeDom.commentsOption, sanitizeDom.fontsOption, sanitizeDom.notesOption, sanitizeDom.extractNotes].forEach(function (el) { show(el, false); });
+    [sanitizeDom.macros,sanitizeDom.links,sanitizeDom.connections,sanitizeDom.markFinal,sanitizeDom.track,sanitizeDom.comments,sanitizeDom.fonts,sanitizeDom.notes].forEach(function (el) { el.checked = false; });
+    sanitizeDom.run.disabled = true;
+  }
+
+  async function sanitizeRun() {
+    if (!sanitizeState.file || !sanitizeState.buffer || !Sanitize) return;
+    sanitizeDom.run.disabled = true;
+    try {
+      var result = await Sanitize.sanitizeOffice(sanitizeState.buffer, {
+        sourceExtension: sanitizeState.extension,
+        removeMacros: sanitizeDom.macros.checked,
+        removeExternalLinks: sanitizeDom.links.checked,
+        removeConnections: sanitizeDom.connections.checked,
+        removeMarkAsFinal: sanitizeDom.markFinal.checked,
+        acceptChanges: sanitizeDom.track.checked,
+        removeComments: sanitizeDom.comments.checked,
+        removeFonts: sanitizeDom.fonts.checked,
+        removeSpeakerNotes: sanitizeDom.notes.checked
+      });
+      sanitizeState.blob = result.blob;
+      sanitizeState.outputExtension = result.extension;
+      var base = U.sanitizeBaseName(sanitizeState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+      var outputName = base + '-gui-an-toan.' + result.extension;
+      downloadBlob(result.blob, outputName, result.extension);
+      setText(sanitizeDom.result, 'Đã dọn xong: ' + outputName + ' (' + result.changed.length + ' mục).'); show(sanitizeDom.result, true);
+      sanitizeDom.report.textContent = '';
+      result.changed.concat(result.warnings).forEach(function (line) { var p = document.createElement('p'); p.className = 'breakdown-item'; p.textContent = line; sanitizeDom.report.appendChild(p); });
+      show(sanitizeDom.download, true);
+    } catch (err) {
+      setText(sanitizeDom.error, err && err.message || 'Không thể dọn file.'); show(sanitizeDom.error, true);
+    } finally { sanitizeUpdateRun(); }
+  }
+
+  async function sanitizeExtractNotes() {
+    if (!sanitizeState.buffer || !sanitizeState.file || !Sanitize) return;
+    try {
+      var notes = await Sanitize.extractSpeakerNotes(sanitizeState.buffer);
+      sanitizeState.notesBlob = new Blob([notes], { type: 'text/plain;charset=utf-8' });
+      var base = U.sanitizeBaseName(sanitizeState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+      downloadBlob(sanitizeState.notesBlob, base + '-speaker-notes.txt', 'txt');
+      setText(sanitizeDom.result, notes ? 'Đã trích Speaker Notes theo thứ tự slide.' : 'Không tìm thấy Speaker Notes có chữ.'); show(sanitizeDom.result, true);
+    } catch (err) { setText(sanitizeDom.error, err && err.message || 'Không thể trích Speaker Notes.'); show(sanitizeDom.error, true); }
+  }
+
+  function bindSanitize() {
+    sanitizeDom.file.addEventListener('change', function () { if (sanitizeDom.file.files && sanitizeDom.file.files[0]) sanitizeLoadFile(sanitizeDom.file.files[0]); });
+    sanitizeDom.useOpen.addEventListener('click', function () {
+      if (!state.file || !state.buffer || !state.wasDecrypted || ACCEPTED.indexOf(U.extensionOf(state.file.name)) < 0) { showToast('Hãy mở và giải mã file ở tab 1 trước.', true); return; }
+      sanitizeLoadFile(new File([state.buffer], state.file.name, { type: state.file.type }));
+    });
+    [sanitizeDom.macros,sanitizeDom.links,sanitizeDom.connections,sanitizeDom.markFinal,sanitizeDom.track,sanitizeDom.comments,sanitizeDom.fonts,sanitizeDom.notes].forEach(function (el) { el.addEventListener('change', sanitizeUpdateRun); });
+    sanitizeDom.run.addEventListener('click', sanitizeRun);
+    sanitizeDom.reset.addEventListener('click', sanitizeReset);
+    sanitizeDom.extractNotes.addEventListener('click', sanitizeExtractNotes);
+    sanitizeDom.download.addEventListener('click', function () {
+      if (!sanitizeState.blob || !sanitizeState.file) return;
+      var ext = sanitizeState.outputExtension || sanitizeState.extension;
+      downloadBlob(sanitizeState.blob, U.sanitizeBaseName(sanitizeState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu') + '-gui-an-toan.' + ext, ext);
+    });
+  }
+
   function bindTabs() {
     if (dom.tabUnlockBtn) dom.tabUnlockBtn.addEventListener('click', function () { setTab('unlock'); });
     if (dom.tabInspectBtn) dom.tabInspectBtn.addEventListener('click', function () { setTab('inspect'); });
@@ -2685,6 +2843,7 @@
     if (dom.tabCompressBtn) dom.tabCompressBtn.addEventListener('click', function () { setTab('compress'); });
     if (dom.tabVnBtn) dom.tabVnBtn.addEventListener('click', function () { setTab('vn'); });
     if (dom.tabRepairBtn) dom.tabRepairBtn.addEventListener('click', function () { setTab('repair'); });
+    if (dom.tabSanitizeBtn) dom.tabSanitizeBtn.addEventListener('click', function () { setTab('sanitize'); });
 
     if (dom.toInspectBtn) dom.toInspectBtn.addEventListener('click', function () {
       if (!state.buffer || !Inspect) return;
@@ -2923,6 +3082,7 @@
     bindCompress();
     bindVn();
     bindRepair();
+    bindSanitize();
     setTab('unlock');
     updateUnlockState();
     registerServiceWorker();
