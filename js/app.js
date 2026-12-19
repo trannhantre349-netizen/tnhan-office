@@ -205,7 +205,9 @@
     tabDiffBtn: document.getElementById('tab-diff-btn'),
     tabDiff: document.getElementById('tab-diff'),
     tabMergeBtn: document.getElementById('tab-merge-btn'),
-    tabMerge: document.getElementById('tab-merge')
+    tabMerge: document.getElementById('tab-merge'),
+    tabBatchBtn: document.getElementById('tab-batch-btn'),
+    tabBatch: document.getElementById('tab-batch')
   };
 
   var sanitizeDom = {};
@@ -1518,7 +1520,7 @@
   }
 
   function setTab(tab) {
-    if (['inspect', 'media', 'metadata', 'compress', 'vn', 'repair', 'sanitize', 'diff', 'merge'].indexOf(tab) === -1) tab = 'unlock';
+    if (['inspect', 'media', 'metadata', 'compress', 'vn', 'repair', 'sanitize', 'diff', 'merge', 'batch'].indexOf(tab) === -1) tab = 'unlock';
     var previous = tabs.active;
     tabs.active = tab;
     if (previous === 'media' && tab !== 'media') releaseMediaUrls();
@@ -1533,6 +1535,7 @@
     var isSanitize = tab === 'sanitize';
     var isDiff = tab === 'diff';
     var isMerge = tab === 'merge';
+    var isBatch = tab === 'batch';
 
     show(dom.tabUnlock, isUnlock);
     show(dom.tabInspect, isInspect);
@@ -1544,6 +1547,7 @@
     show(dom.tabSanitize, isSanitize);
     show(dom.tabDiff, isDiff);
     show(dom.tabMerge, isMerge);
+    show(dom.tabBatch, isBatch);
 
     toggleTabButton(dom.tabUnlockBtn, isUnlock);
     toggleTabButton(dom.tabInspectBtn, isInspect);
@@ -1555,6 +1559,7 @@
     toggleTabButton(dom.tabSanitizeBtn, isSanitize);
     toggleTabButton(dom.tabDiffBtn, isDiff);
     toggleTabButton(dom.tabMergeBtn, isMerge);
+    toggleTabButton(dom.tabBatchBtn, isBatch);
 
     if (isMedia && mediaState.loaded) renderMediaList();
   }
@@ -3361,6 +3366,306 @@
     mergeDom.extractCancel.addEventListener('click',function(){if(mergeState.controller)mergeState.controller.abort();});mergeDom.extractReset.addEventListener('click',mergeReset);
   }
 
+  /* ---------------- Tab Hàng loạt ---------------- */
+  var Batch = window.OfficeBatch;
+  var batchDom = {};
+  ['modeFindBtn','modeAuditBtn','viewFind','viewAudit','drop','files','count','queue','clearAll','error','pairs','pairAdd','whole','includeExtra','progress','run','cancel','reset','result','log','kpi','auditWrap','auditTable','pager','prev','next','pageInfo','downloadZip','downloadCsv','downloadAuditCsv'].forEach(function (key) {
+    batchDom[key] = document.getElementById('batch-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }));
+  });
+  batchDom.caseSensitive = document.getElementById('batch-case');
+  var batchState = { mode: 'find', files: [], controller: null, results: null, auditRows: null, auditPage: 0 };
+  var BATCH_PAGE_SIZE = 50;
+  var BATCH_ACCEPT = { docx: 1, docm: 1, xlsx: 1, xlsm: 1, pptx: 1, pptm: 1 };
+
+  function batchFormatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+  }
+  function batchRenderQueue() {
+    batchDom.queue.textContent = '';
+    var total = 0;
+    batchState.files.forEach(function (entry, idx) {
+      total += entry.size;
+      var li = document.createElement('li');
+      var span = document.createElement('span');
+      span.textContent = entry.file.name + ' — ' + batchFormatSize(entry.size);
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'btn btn-ghost'; btn.textContent = 'Xóa';
+      btn.addEventListener('click', function () {
+        batchState.files.splice(idx, 1);
+        batchRenderQueue(); batchUpdateRun();
+      });
+      li.appendChild(span); li.appendChild(btn);
+      batchDom.queue.appendChild(li);
+    });
+    setText(batchDom.count, batchState.files.length + ' file — ' + batchFormatSize(total));
+    batchUpdateRun();
+  }
+  function batchUpdateRun() {
+    var hasFiles = batchState.files.length > 0;
+    batchDom.run.disabled = !hasFiles || !Batch || !!batchState.controller;
+    if (batchState.mode === 'find' && !batchReadPairs().length) batchDom.run.disabled = true;
+  }
+  function batchAddFiles(fileList) {
+    var added = 0;
+    Array.prototype.forEach.call(fileList || [], function (file) {
+      var ext = U.extensionOf(file.name);
+      if (!BATCH_ACCEPT[ext]) return;
+      var dup = batchState.files.some(function (e) { return e.file.name === file.name && e.size === file.size; });
+      if (dup) return;
+      batchState.files.push({ file: file, name: file.name, size: file.size });
+      added++;
+    });
+    if (added) batchRenderQueue();
+  }
+  function batchReadPairs() {
+    var rows = batchDom.pairs.querySelectorAll('.batch-pair');
+    var out = [];
+    rows.forEach(function (row) {
+      var find = row.querySelector('.batch-find').value;
+      if (find) out.push({ find: find, replace: row.querySelector('.batch-replace').value });
+    });
+    return out.slice(0, 20);
+  }
+  function batchAddPairRow(findVal, replaceVal) {
+    if (batchDom.pairs.querySelectorAll('.batch-pair').length >= 20) return;
+    var row = document.createElement('div');
+    row.className = 'batch-pair merge-options';
+    var fi = document.createElement('input'); fi.type = 'text'; fi.className = 'output-name-input batch-find'; fi.placeholder = 'Tìm'; fi.value = findVal || ''; fi.maxLength = 500;
+    var ri = document.createElement('input'); ri.type = 'text'; ri.className = 'output-name-input batch-replace'; ri.placeholder = 'Thay bằng'; ri.value = replaceVal || ''; ri.maxLength = 500;
+    var del = document.createElement('button'); del.type = 'button'; del.className = 'btn btn-ghost'; del.textContent = 'Xóa';
+    del.addEventListener('click', function () { row.remove(); batchUpdateRun(); });
+    row.appendChild(fi); row.appendChild(ri); row.appendChild(del);
+    batchDom.pairs.appendChild(row);
+  }
+  function batchSetMode(mode) {
+    batchState.mode = mode;
+    var isFind = mode === 'find';
+    batchDom.modeFindBtn.classList.toggle('is-active', isFind);
+    batchDom.modeAuditBtn.classList.toggle('is-active', !isFind);
+    batchDom.modeFindBtn.setAttribute('aria-selected', isFind ? 'true' : 'false');
+    batchDom.modeAuditBtn.setAttribute('aria-selected', isFind ? 'false' : 'true');
+    show(batchDom.viewFind, isFind); show(batchDom.viewAudit, !isFind);
+    batchUpdateRun();
+  }
+  function batchClearOutputs() {
+    batchDom.log.textContent = ''; batchDom.kpi.textContent = '';
+    show(batchDom.log, false); show(batchDom.kpi, false); show(batchDom.auditWrap, false); show(batchDom.pager, false);
+    show(batchDom.downloadZip, false); show(batchDom.downloadCsv, false); show(batchDom.downloadAuditCsv, false);
+    setText(batchDom.result, ''); show(batchDom.result, false);
+    batchState.results = null; batchState.auditRows = null; batchState.auditPage = 0;
+  }
+  function batchLogLine(text, isWarn) {
+    var p = document.createElement('p');
+    p.className = 'breakdown-item' + (isWarn ? ' is-warn' : '');
+    p.textContent = text;
+    batchDom.log.appendChild(p);
+    show(batchDom.log, true);
+  }
+  function batchCsvCell(v) { var s = String(v === undefined || v === null ? '' : v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+  function batchCsvDownload(name, rows) {
+    var csv = '\uFEFF' + rows.map(function (r) { return r.map(batchCsvCell).join(','); }).join('\r\n');
+    triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), name);
+  }
+  function batchUniqueName(base, ext, used) {
+    var name = base + '.' + ext, i = 2;
+    while (used[name]) { name = base + '-' + i + '.' + ext; i++; }
+    used[name] = true;
+    return name;
+  }
+
+  async function batchRunFind() {
+    var pairs = batchReadPairs();
+    if (!pairs.length) { setText(batchDom.error, 'Hãy thêm ít nhất một cặp Tìm/Thay.'); show(batchDom.error, true); return; }
+    if (!Batch) { setText(batchDom.error, 'Thiếu module xử lý hàng loạt.'); show(batchDom.error, true); return; }
+    batchState.controller = new AbortController();
+    batchClearOutputs();
+    show(batchDom.progress, true); show(batchDom.cancel, true);
+    batchDom.run.disabled = true;
+    var opts = {
+      pairs: pairs,
+      caseSensitive: batchDom.caseSensitive.checked,
+      wholeWord: batchDom.whole.checked,
+      includeHeaders: batchDom.includeExtra.checked
+    };
+    var files = [];
+    for (var i = 0; i < batchState.files.length; i++) {
+      if (batchState.controller.signal.aborted) break;
+      files.push({ name: batchState.files[i].name, buffer: await batchState.files[i].file.arrayBuffer() });
+    }
+    try {
+      var results = await Batch.batchFindReplace(files, opts, {
+        signal: batchState.controller.signal,
+        onProgress: function (d, t) { batchDom.progress.value = Math.round(d * 100 / t); },
+        onFile: function (r) { batchLogLine(r.name + ': ' + (r.ok ? (r.changed ? 'đã thay ' + r.count + ' chỗ' : 'không có thay đổi') : 'lỗi — ' + r.error), !r.ok || (r.warnings && r.warnings.length)); (r.warnings || []).forEach(function (w) { batchLogLine('  ⚠ ' + w, true); }); }
+      });
+      batchState.results = results;
+      var changedFiles = results.filter(function (r) { return r.ok && r.changed && r.blob; });
+      var errors = results.filter(function (r) { return !r.ok; });
+      var csvRows = [['Tên file', 'Trạng thái', 'Số lần thay', 'Ghi chú']];
+      results.forEach(function (r) {
+        csvRows.push([r.name, r.ok ? (r.changed ? 'Đã thay' : 'Không đổi') : (r.skipped ? 'Đã hủy' : 'Lỗi'), r.count || 0, r.error || (r.warnings || []).join('; ')]);
+      });
+      batchCsvDownload('log-thay-the.csv', csvRows);
+      show(batchDom.downloadCsv, true);
+      if (changedFiles.length === 1) {
+        var r0 = changedFiles[0], ext = r0.ext || U.extensionOf(r0.name);
+        triggerDownload(r0.blob, U.sanitizeBaseName(r0.name.replace(/\.[^.]+$/, ''), 'file') + '-da-thay.' + ext);
+        setText(batchDom.result, 'Đã thay ' + r0.count + ' chỗ trong ' + r0.name + ' và tải file kết quả.');
+      } else if (changedFiles.length > 1) {
+        var z = new JSZip(), used = Object.create(null);
+        changedFiles.forEach(function (r) {
+          var ext = r.ext || U.extensionOf(r.name);
+          z.file(batchUniqueName(U.sanitizeBaseName(r.name.replace(/\.[^.]+$/, ''), 'file') + '-da-thay', ext, used), r.blob);
+        });
+        var zipBlob = await z.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+        triggerDownload(zipBlob, 'thay-the-hang-loat.zip');
+        setText(batchDom.result, 'Đã thay trong ' + changedFiles.length + ' file — đã tải thay-the-hang-loat.zip.');
+      } else {
+        setText(batchDom.result, 'Không file nào có thay đổi' + (errors.length ? ' (' + errors.length + ' file lỗi, xem log).' : '.') );
+      }
+      if (batchState.controller.signal.aborted) setText(batchDom.result, (batchDom.result.textContent ? batchDom.result.textContent + ' ' : '') + 'Đã hủy giữa chừng.');
+      show(batchDom.result, true);
+      if (changedFiles.length > 1) show(batchDom.downloadZip, true);
+    } catch (err) {
+      if (err && err.name !== 'AbortError') { setText(batchDom.error, err.message || 'Lỗi xử lý hàng loạt.'); show(batchDom.error, true); }
+    } finally {
+      batchState.controller = null;
+      show(batchDom.progress, false); show(batchDom.cancel, false);
+      batchUpdateRun();
+    }
+  }
+
+  var BATCH_AUDIT_PAGE = 50;
+  function batchRenderAudit() {
+    var rows = batchState.auditRows || [];
+    var pages = Math.max(1, Math.ceil(rows.length / BATCH_AUDIT_PAGE));
+    if (batchState.auditPage >= pages) batchState.auditPage = pages - 1;
+    if (!Batch) return;
+    var thead = batchDom.auditTable.querySelector('thead');
+    var tbody = batchDom.auditTable.querySelector('tbody');
+    thead.textContent = ''; tbody.textContent = '';
+    var htr = document.createElement('tr');
+    Batch.AUDIT_HEADER.forEach(function (h) { var th = document.createElement('th'); th.textContent = h; htr.appendChild(th); });
+    thead.appendChild(htr);
+    var start = batchState.auditPage * BATCH_AUDIT_PAGE;
+    rows.slice(start, start + BATCH_AUDIT_PAGE).forEach(function (row) {
+      var tr = document.createElement('tr');
+      Batch.AUDIT_COLUMNS.forEach(function (key) { var td = document.createElement('td'); td.textContent = row[key] === undefined || row[key] === null ? '' : row[key]; tr.appendChild(td); });
+      tbody.appendChild(tr);
+    });
+    setText(batchDom.pageInfo, 'Trang ' + (batchState.auditPage + 1) + '/' + pages + ' — ' + rows.length + ' file');
+    batchDom.prev.disabled = batchState.auditPage <= 0;
+    batchDom.next.disabled = batchState.auditPage >= pages - 1;
+    show(batchDom.auditWrap, rows.length > 0);
+    show(batchDom.pager, rows.length > BATCH_AUDIT_PAGE);
+  }
+  function batchAuditCsv() {
+    var rows = batchState.auditRows || [];
+    if (!rows.length || !Batch) return;
+    var out = [Batch.AUDIT_HEADER.slice()];
+    rows.forEach(function (r) { out.push(Batch.AUDIT_COLUMNS.map(function (k) { return r[k]; })); });
+    batchCsvDownload('kiem-toan-office.csv', out);
+  }
+  function batchKpi(rows) {
+    var kpi = { total: rows.length, crypto: 0, macro: 0, signature: 0, errors: 0 };
+    rows.forEach(function (r) {
+      if (r.crypto && r.crypto !== '—' && r.crypto.indexOf('OLE2') !== 0) kpi.crypto++;
+      if (r.macro && String(r.macro).indexOf('Có') === 0) kpi.macro++;
+      if (r.signature === 'Có') kpi.signature++;
+      if (r.xmlStatus === 'Lỗi' || (r.note && r.note.indexOf('Lỗi') === 0)) kpi.errors++;
+    });
+    batchDom.kpi.textContent = '';
+    [['Tổng file', kpi.total], ['Có mật khẩu/mã hóa', kpi.crypto], ['Có macro', kpi.macro], ['Có chữ ký số', kpi.signature], ['Có lỗi', kpi.errors]].forEach(function (pair) {
+      var p = document.createElement('p'); p.className = 'breakdown-item'; p.textContent = pair[0] + ': ' + pair[1]; batchDom.kpi.appendChild(p);
+    });
+    show(batchDom.kpi, true);
+  }
+  async function batchRunAudit() {
+    if (!Batch) { setText(batchDom.error, 'Thiếu module xử lý hàng loạt.'); show(batchDom.error, true); return; }
+    batchState.controller = new AbortController();
+    batchClearOutputs();
+    show(batchDom.progress, true); show(batchDom.cancel, true);
+    batchDom.run.disabled = true;
+    var files = [];
+    for (var i = 0; i < batchState.files.length; i++) {
+      if (batchState.controller.signal.aborted) break;
+      files.push({ name: batchState.files[i].name, buffer: await batchState.files[i].file.arrayBuffer() });
+    }
+    try {
+      var rows = await Batch.batchAuditOffice(files, {
+        signal: batchState.controller.signal,
+        onProgress: function (d, t) { batchDom.progress.value = Math.round(d * 100 / t); },
+        onFile: function (r, d, t) { batchLogLine(r.name + ': ' + (r.note || r.xmlStatus || 'OK')); }
+      });
+      batchState.auditRows = rows;
+      batchState.auditPage = 0;
+      batchKpi(rows);
+      batchRenderAudit();
+      show(batchDom.downloadAuditCsv, true);
+      setText(batchDom.result, 'Đã quét ' + rows.length + ' file.'); show(batchDom.result, true);
+    } catch (err) {
+      if (err && err.name !== 'AbortError') { setText(batchDom.error, err.message || 'Lỗi quét kiểm toán.'); show(batchDom.error, true); }
+    } finally {
+      batchState.controller = null;
+      show(batchDom.progress, false); show(batchDom.cancel, false);
+      batchUpdateRun();
+    }
+  }
+  function batchReset() {
+    if (batchState.controller) { try { batchState.controller.abort(); } catch (_) {} }
+    batchState.files = []; batchState.results = null; batchState.auditRows = null; batchState.auditPage = 0; batchState.controller = null;
+    batchDom.files.value = '';
+    batchRenderQueue(); batchClearOutputs();
+    show(batchDom.progress, false); show(batchDom.cancel, false);
+    batchDom.pairs.textContent = ''; batchAddPairRow();
+    setText(batchDom.error, ''); show(batchDom.error, false);
+    batchUpdateRun();
+  }
+
+  function bindBatchTab() {
+    if (!batchDom.drop || !batchDom.files) return;
+    batchAddPairRow();
+    batchDom.modeFindBtn.addEventListener('click', function () { batchSetMode('find'); });
+    batchDom.modeAuditBtn.addEventListener('click', function () { batchSetMode('audit'); });
+    batchDom.files.addEventListener('change', function () { batchAddFiles(batchDom.files.files); batchDom.files.value = ''; });
+    batchDom.drop.addEventListener('click', function () { batchDom.files.click(); });
+    batchDom.drop.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); batchDom.files.click(); } });
+    ['dragover', 'dragenter'].forEach(function (ev) { batchDom.drop.addEventListener(ev, function (e) { e.preventDefault(); }); });
+    batchDom.drop.addEventListener('drop', function (e) {
+      e.preventDefault();
+      if (e.dataTransfer && e.dataTransfer.files) batchAddFiles(e.dataTransfer.files);
+    });
+    batchDom.pairAdd.addEventListener('click', function () { batchAddPairRow(); batchUpdateRun(); });
+    batchDom.clearAll.addEventListener('click', function () { batchState.files = []; batchRenderQueue(); });
+    [batchDom.caseSensitive, batchDom.whole, batchDom.includeExtra].forEach(function (el) { el.addEventListener('change', batchUpdateRun); });
+    batchDom.pairs.addEventListener('input', batchUpdateRun);
+    batchDom.run.addEventListener('click', function () { if (batchState.mode === 'find') batchRunFind(); else batchRunAudit(); });
+    batchDom.cancel.addEventListener('click', function () { if (batchState.controller) batchState.controller.abort(); });
+    batchDom.reset.addEventListener('click', batchReset);
+    batchDom.prev.addEventListener('click', function () { batchState.auditPage--; batchRenderAudit(); });
+    batchDom.next.addEventListener('click', function () { batchState.auditPage++; batchRenderAudit(); });
+    batchDom.downloadCsv.addEventListener('click', function () {
+      var rows = batchState.results || [];
+      var out = [['Tên file', 'Trạng thái', 'Số lần thay', 'Ghi chú']];
+      rows.forEach(function (r) { out.push([r.name, r.ok ? (r.changed ? 'Đã thay' : 'Không đổi') : (r.skipped ? 'Đã hủy' : 'Lỗi'), r.count || 0, r.error || (r.warnings || []).join('; ')]); });
+      batchCsvDownload('log-thay-the.csv', out);
+    });
+    batchDom.downloadAuditCsv.addEventListener('click', batchAuditCsv);
+    batchDom.downloadZip.addEventListener('click', async function () {
+      var changedFiles = (batchState.results || []).filter(function (r) { return r.ok && r.changed && r.blob; });
+      if (!changedFiles.length) return;
+      var z = new JSZip(), used = Object.create(null);
+      changedFiles.forEach(function (r) {
+        var ext = r.ext || U.extensionOf(r.name);
+        z.file(batchUniqueName(U.sanitizeBaseName(r.name.replace(/\.[^.]+$/, ''), 'file') + '-da-thay', ext, used), r.blob);
+      });
+      triggerDownload(await z.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } }), 'thay-the-hang-loat.zip');
+    });
+    batchUpdateRun();
+  }
+
   function bindTabs() {
     if (dom.tabUnlockBtn) dom.tabUnlockBtn.addEventListener('click', function () { setTab('unlock'); });
     if (dom.tabInspectBtn) dom.tabInspectBtn.addEventListener('click', function () { setTab('inspect'); });
@@ -3372,6 +3677,7 @@
     if (dom.tabSanitizeBtn) dom.tabSanitizeBtn.addEventListener('click', function () { setTab('sanitize'); });
     if (dom.tabDiffBtn) dom.tabDiffBtn.addEventListener('click', function () { setTab('diff'); });
     if (dom.tabMergeBtn) dom.tabMergeBtn.addEventListener('click', function () { setTab('merge'); });
+    if (dom.tabBatchBtn) dom.tabBatchBtn.addEventListener('click', function () { setTab('batch'); });
 
     if (dom.toInspectBtn) dom.toInspectBtn.addEventListener('click', function () {
       if (!state.buffer || !Inspect) return;
@@ -3613,6 +3919,7 @@
     bindSanitize();
     bindDiff();
     bindMerge();
+    bindBatchTab();
     setTab('unlock');
     updateUnlockState();
     registerServiceWorker();
