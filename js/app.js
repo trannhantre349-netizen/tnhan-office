@@ -11,6 +11,7 @@
   var Crypto = window.OfficeCrypto;
   var Inspect = window.OfficeInspect;
   var Optimize = window.OfficeOptimize;
+  var VnEncoding = window.VnEncoding;
   var ACCEPTED = ['xlsx', 'xlsm', 'docx', 'docm', 'pptx', 'pptm'];
   var LEGACY_STREAMS = ['Workbook', 'Book', 'WordDocument', 'PowerPoint Document'];
   var ENCRYPT_TAB_MSG = 'File này đặt mật khẩu mở file — hãy chuyển sang tab "Gỡ khóa & Sheet ẩn" và nhập mật khẩu gốc để xử lý.';
@@ -176,7 +177,23 @@
     compressCancelBtn: document.getElementById('compress-cancel-btn'),
     compressDownloadBtn: document.getElementById('compress-download-btn'),
     compressResetBtn: document.getElementById('compress-reset-btn'),
-    compressSummary: document.getElementById('compress-summary')
+    compressSummary: document.getElementById('compress-summary'),
+    tabVnBtn: document.getElementById('tab-vn-btn'),
+    tabVn: document.getElementById('tab-vn'),
+    vnDropzone: document.getElementById('vn-dropzone'),
+    vnFileInput: document.getElementById('vn-file-input'),
+    vnError: document.getElementById('vn-error'),
+    vnToUnlock: document.getElementById('vn-to-unlock'),
+    vnUseOpen: document.getElementById('vn-use-open'),
+    vnFonts: document.getElementById('vn-fonts'),
+    vnFontTarget: document.getElementById('vn-font-target'),
+    vnForce: document.getElementById('vn-force'),
+    vnSourceWrap: document.getElementById('vn-source-wrap'),
+    vnSource: document.getElementById('vn-source'),
+    vnPreview: document.getElementById('vn-preview'),
+    vnConvert: document.getElementById('vn-convert'),
+    vnExport: document.getElementById('vn-export'),
+    vnReset: document.getElementById('vn-reset')
   };
 
   var state = {
@@ -282,6 +299,7 @@
   };
 
   var toastTimer = null;
+  var vnState = { file: null, buffer: null, blob: null, base: '' };
 
   /* ------------------------------ Tiện ích ------------------------------ */
 
@@ -1451,7 +1469,7 @@
   }
 
   function setTab(tab) {
-    if (['inspect', 'media', 'metadata', 'compress'].indexOf(tab) === -1) tab = 'unlock';
+    if (['inspect', 'media', 'metadata', 'compress', 'vn'].indexOf(tab) === -1) tab = 'unlock';
     var previous = tabs.active;
     tabs.active = tab;
     if (previous === 'media' && tab !== 'media') releaseMediaUrls();
@@ -1461,18 +1479,21 @@
     var isMedia = tab === 'media';
     var isMetadata = tab === 'metadata';
     var isCompress = tab === 'compress';
+    var isVn = tab === 'vn';
 
     show(dom.tabUnlock, isUnlock);
     show(dom.tabInspect, isInspect);
     show(dom.tabMedia, isMedia);
     show(dom.tabMetadata, isMetadata);
     show(dom.tabCompress, isCompress);
+    show(dom.tabVn, isVn);
 
     toggleTabButton(dom.tabUnlockBtn, isUnlock);
     toggleTabButton(dom.tabInspectBtn, isInspect);
     toggleTabButton(dom.tabMediaBtn, isMedia);
     toggleTabButton(dom.tabMetadataBtn, isMetadata);
     toggleTabButton(dom.tabCompressBtn, isCompress);
+    toggleTabButton(dom.tabVnBtn, isVn);
 
     if (isMedia && mediaState.loaded) renderMediaList();
   }
@@ -2414,12 +2435,72 @@
     }
   }
 
+  function resetVn() {
+    vnState = { file: null, buffer: null, blob: null, base: '' };
+    if (dom.vnFileInput) dom.vnFileInput.value = '';
+    setText(dom.vnError, ''); show(dom.vnError, false); setText(dom.vnFonts, '');
+    show(dom.vnToUnlock, false);
+    if (dom.vnForce) dom.vnForce.checked = false;
+    if (dom.vnFontTarget) dom.vnFontTarget.value = 'Times New Roman';
+    if (dom.vnSource) dom.vnSource.value = 'vni';
+    show(dom.vnSourceWrap, false);
+    if (dom.vnPreview) dom.vnPreview.textContent = '';
+    if (dom.vnConvert) dom.vnConvert.disabled = true;
+    if (dom.vnExport) dom.vnExport.disabled = true;
+  }
+  function handleVnFile(file) {
+    resetVn();
+    if (!file) return;
+    vnState.file = file; vnState.base = U.sanitizeBaseName(file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+    file.arrayBuffer().then(async function (buffer) {
+      if (U.sniff(new Uint8Array(buffer)) === 'ole2') {
+        var cls = classifyOle2(buffer); setText(dom.vnError, cls.message + (cls.kind === 'encrypted' ? ' Có thể mở ở tab Gỡ khóa & Sheet ẩn.' : ''));
+        show(dom.vnError, true); show(dom.vnToUnlock, cls.kind === 'encrypted'); return;
+      }
+      if (ACCEPTED.indexOf(U.extensionOf(file.name)) < 0) { setText(dom.vnError, 'Đây là định dạng Office cũ hoặc không được hỗ trợ; hãy lưu tài liệu sang OOXML.'); show(dom.vnError, true); return; }
+      vnState.buffer = buffer;
+      var found = await VnEncoding.detectLegacyFonts(buffer);
+      setText(dom.vnFonts, found.fonts.length ? 'Font cũ phát hiện: ' + found.fonts.map(function (x) { return x.font + ' (' + x.count + ')' + (x.uppercase ? ' — kiểu chữ hoa' : ''); }).join(', ') : 'Chưa phát hiện font VNI/TCVN3 trong tài liệu.');
+      dom.vnConvert.disabled = false;
+    }).catch(function (err) { setText(dom.vnError, err && err.message || 'Không đọc được tài liệu.'); show(dom.vnError, true); });
+  }
+  async function previewVnConversion() {
+    if (!vnState.buffer || !VnEncoding) return;
+    try {
+      var result = await VnEncoding.convertOfficeBuffer(vnState.buffer, { force: dom.vnForce.checked, source: dom.vnSource.value, target: dom.vnFontTarget.value });
+      vnState.blob = result.blob;
+      dom.vnPreview.textContent = '';
+      result.previews.forEach(function (sample) { var p = document.createElement('p'); p.className = 'breakdown-item'; p.textContent = sample.before + ' → ' + sample.after; dom.vnPreview.appendChild(p); });
+      if (!result.changes.length) setText(dom.vnError, 'Không tìm thấy nội dung cần chuyển mã.');
+      else setText(dom.vnError, 'Xem trước: ' + result.changes.length + ' phần XML có thay đổi.' + (result.conflicts ? ' Đã bỏ qua ' + result.conflicts + ' mục shared-string được dùng chung bởi cell Unicode và font cũ.' : '') + ' Tên font cũ trong bảng styles được giữ nguyên.');
+      show(dom.vnError, true); dom.vnExport.disabled = !result.changes.length;
+    } catch (err) { setText(dom.vnError, err && err.message || 'Không thể chuyển mã tài liệu.'); show(dom.vnError, true); dom.vnExport.disabled = true; }
+  }
+  function bindVn() {
+    bindFileDropzone(dom.vnDropzone, dom.vnFileInput, handleVnFile);
+    dom.vnForce.addEventListener('change', function () { show(dom.vnSourceWrap, dom.vnForce.checked); });
+    dom.vnConvert.addEventListener('click', previewVnConversion);
+    dom.vnExport.addEventListener('click', function () {
+      if (!vnState.blob || !vnState.file) return;
+      var ext = U.extensionOf(vnState.file.name), name = U.sanitizeBaseName(vnState.base, 'tai-lieu') + '-unicode.' + ext;
+      downloadBlob(vnState.blob, name, ext);
+    });
+    dom.vnReset.addEventListener('click', resetVn);
+    dom.vnToUnlock.addEventListener('click', function () { if (vnState.file) { setTab('unlock'); handleFile(vnState.file); } });
+    dom.vnUseOpen.addEventListener('click', async function () {
+      if (!state.file || !state.buffer || !state.wasDecrypted || !/^(xlsx|xlsm|docx|docm|pptx|pptm)$/.test(U.extensionOf(state.file.name))) { showToast('Hãy mở và giải mã tài liệu ở tab 1 trước.', true); return; }
+      var file = new File([state.buffer], state.file.name, { type: state.file.type });
+      handleVnFile(file);
+    });
+  }
+
   function bindTabs() {
     if (dom.tabUnlockBtn) dom.tabUnlockBtn.addEventListener('click', function () { setTab('unlock'); });
     if (dom.tabInspectBtn) dom.tabInspectBtn.addEventListener('click', function () { setTab('inspect'); });
     if (dom.tabMediaBtn) dom.tabMediaBtn.addEventListener('click', function () { setTab('media'); });
     if (dom.tabMetadataBtn) dom.tabMetadataBtn.addEventListener('click', function () { setTab('metadata'); });
     if (dom.tabCompressBtn) dom.tabCompressBtn.addEventListener('click', function () { setTab('compress'); });
+    if (dom.tabVnBtn) dom.tabVnBtn.addEventListener('click', function () { setTab('vn'); });
 
     if (dom.toInspectBtn) dom.toInspectBtn.addEventListener('click', function () {
       if (!state.buffer || !Inspect) return;
@@ -2656,9 +2737,23 @@
     bindMedia();
     bindMetadata();
     bindCompress();
+    bindVn();
     setTab('unlock');
     updateUnlockState();
     registerServiceWorker();
+    if ('launchQueue' in window && typeof window.launchQueue.setConsumer === 'function') {
+      window.launchQueue.setConsumer(async function (launchParams) {
+        try {
+          var handles = launchParams && launchParams.files;
+          if (!handles || !handles.length) return;
+          var files = [];
+          for (var i = 0; i < handles.length; i++) files.push(await handles[i].getFile());
+          setTab('unlock');
+          if (batch.mode === 'batch' && files.length > 1) addBatchFiles(files);
+          else handleFile(files[0]);
+        } catch (err) { showToast('Không thể nạp file được mở từ hệ thống.', true); }
+      });
+    }
   }
 
   if (document.readyState === 'loading') {

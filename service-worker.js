@@ -1,7 +1,7 @@
 /* service-worker.js — cache offline cho TNhan Gỡ Khóa Sửa Office.
    Mọi đường dẫn đều tương đối (./) để chạy đúng trên GitHub Pages ở subpath. */
 
-const CACHE = 'tnhan-office-v6';
+const CACHE = 'tnhan-office-v7';
 
 const ASSETS = [
   './',
@@ -15,6 +15,7 @@ const ASSETS = [
   './js/office-inspect.js',
   './js/office-optimize.js',
   './js/office-unlock.js',
+  './js/vn-encoding.js',
   './js/app.js',
   './vendor/jszip.min.js',
   './manifest.webmanifest',

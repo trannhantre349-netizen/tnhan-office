@@ -44,6 +44,7 @@
     <button id="tab-media-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-media">Trích xuất ảnh</button>
     <button id="tab-metadata-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-metadata">Xóa Metadata</button>
     <button id="tab-compress-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-compress">Nén ảnh</button>
+    <button id="tab-vn-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-vn">Chuyển mã TV</button>
   </div>
 
   <div id="tab-unlock" class="tab-panel" role="tabpanel" aria-labelledby="tab-unlock-btn">
@@ -71,7 +72,7 @@
       </article>
       <article class="feature-card">
         <h3 class="feature-title">Giới hạn</h3>
-        <p class="feature-text">Không dò hay phá mật khẩu đã quên. Gỡ được mật khẩu mở file khi bạn nhập đúng mật khẩu gốc; không hỗ trợ định dạng cũ .xls/.doc/.ppt.</p>
+        <p class="feature-text">Tính năng thử cục bộ chỉ kiểm tra danh sách gợi ý do bạn cung cấp. Để gỡ mật khẩu mở file, cần nhập đúng mật khẩu gốc; không hỗ trợ định dạng cũ .xls/.doc/.ppt.</p>
       </article>
       <article class="feature-card">
         <h3 class="feature-title">Cam kết</h3>
@@ -485,15 +486,31 @@
       <p id="compress-summary" class="alert alert-ok is-hidden" role="status"></p>
     </section>
   </div>
+
+  <div id="tab-vn" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-vn-btn">
+    <section class="card" aria-labelledby="vn-title">
+      <h2 id="vn-title" class="card-title">Chuyển mã VNI / TCVN3 sang Unicode</h2>
+      <p class="note">Xử lý cục bộ trong RAM. Chế độ theo font chỉ chuyển nội dung được đánh dấu dùng font cũ; xem trước trước khi xuất.</p>
+      <div id="vn-dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="vn-hint">
+        <p class="drop-main">Thả tài liệu Office vào đây hoặc bấm để chọn</p><p id="vn-hint" class="drop-hint">.xlsx, .xlsm, .docx, .docm, .pptx, .pptm</p>
+        <input id="vn-file-input" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm,.xls,.doc,.ppt">
+      </div>
+      <p id="vn-error" class="alert alert-error is-hidden" role="alert"></p>
+      <button id="vn-to-unlock" class="btn btn-primary is-hidden" type="button">Chuyển tới Gỡ khóa &amp; Sheet ẩn</button>
+      <button id="vn-use-open" class="btn btn-ghost" type="button">Dùng file đang mở ở tab 1</button>
+      <p id="vn-fonts" class="note"></p>
+      <label class="output-name-label" for="vn-font-target">Font đích</label>
+      <select id="vn-font-target" class="output-name-input"><option>Times New Roman</option><option>Arial</option><option>Calibri</option><option>Tahoma</option></select>
+      <label class="option-label"><input id="vn-force" type="checkbox"> Ép chuyển toàn bộ text XML (chọn nguồn thủ công)</label>
+      <div id="vn-source-wrap" class="is-hidden"><label class="output-name-label" for="vn-source">Bảng mã nguồn</label><select id="vn-source" class="output-name-input"><option value="vni">VNI-Windows</option><option value="tcvn">TCVN3 (ABC)</option></select><p class="note">Chế độ này có thể đổi nhầm dấu câu hoặc ký hiệu trong đoạn Unicode.</p></div>
+      <div id="vn-preview" class="breakdown"></div>
+      <div class="actions"><button id="vn-convert" class="btn btn-primary" type="button" disabled>Xem trước chuyển mã</button><button id="vn-export" class="btn btn-ghost" type="button" disabled>Xuất Unicode</button><button id="vn-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+    </section>
+  </div>
 </main>
 
 <footer class="site-footer">
-  <p>TNhan Gỡ Khóa Sửa Office — phạm vi: gỡ khóa chỉnh sửa (edit protection) trên tài liệu OOXML (.xlsx, .xlsm, .docx, .docm, .pptx, .pptm) do bạn quản lý. Không dò/phá mật khẩu đã quên; chỉ gỡ mật khẩu mở file khi bạn nhập đúng mật khẩu gốc. Không hỗ trợ định dạng cũ .xls/.doc/.ppt.</p>
-  <p class="footer-links">
-    <a href="https://trannhantre349-netizen.github.io/tnhan-rescue/" target="_blank" rel="noopener noreferrer">TNhan Rescue</a>
-    <span aria-hidden="true">·</span>
-    <a href="https://trannhantre349-netizen.github.io/tnhan-pdf/" target="_blank" rel="noopener noreferrer">TNhan PDF</a>
-  </p>
+  <p>TNhan Gỡ Khóa Sửa Office — xử lý cục bộ tài liệu OOXML (.xlsx, .xlsm, .docx, .docm, .pptx, .pptm) do bạn quản lý. Tính năng khôi phục mật khẩu chỉ kiểm tra danh sách gợi ý do bạn cung cấp; gỡ mật khẩu mở file cần nhập đúng mật khẩu gốc. Không hỗ trợ định dạng cũ .xls/.doc/.ppt.</p>
 </footer>
 
 <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
@@ -508,6 +525,7 @@
 <script src="./js/office-inspect.js"></script>
 <script src="./js/office-optimize.js"></script>
 <script src="./js/office-unlock.js"></script>
+<script src="./js/vn-encoding.js"></script>
 <script src="./js/app.js"></script>
 </body>
 </html>

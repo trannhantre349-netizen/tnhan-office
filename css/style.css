@@ -1019,6 +1019,20 @@ body {
   min-width: 0;
 }
 
+#vn-preview {
+  margin: 12px 0;
+  min-width: 0;
+}
+
+#vn-preview .breakdown-item {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+#vn-source-wrap {
+  margin: 8px 0;
+}
+
 .sub-title {
   margin: 18px 0 8px;
   font-size: 0.8rem;
