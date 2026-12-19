@@ -12,6 +12,7 @@
   var Inspect = window.OfficeInspect;
   var Optimize = window.OfficeOptimize;
   var VnEncoding = window.VnEncoding;
+  var Repair = window.OfficeRepair;
   var ACCEPTED = ['xlsx', 'xlsm', 'docx', 'docm', 'pptx', 'pptm'];
   var LEGACY_STREAMS = ['Workbook', 'Book', 'WordDocument', 'PowerPoint Document'];
   var ENCRYPT_TAB_MSG = 'File này đặt mật khẩu mở file — hãy chuyển sang tab "Gỡ khóa & Sheet ẩn" và nhập mật khẩu gốc để xử lý.';
@@ -193,8 +194,20 @@
     vnPreview: document.getElementById('vn-preview'),
     vnConvert: document.getElementById('vn-convert'),
     vnExport: document.getElementById('vn-export'),
-    vnReset: document.getElementById('vn-reset')
+    vnReset: document.getElementById('vn-reset'),
+    tabRepairBtn: document.getElementById('tab-repair-btn'),
+    tabRepair: document.getElementById('tab-repair')
   };
+
+  var repairDom = {};
+  ['bloatFile','bloatUseOpen','bloatFileName','removeCalcchain','removeRefnames','removePrintArea','bloatAnalyze','bloatReset','bloatError','bloatReport','bloatDownload',
+    'printFile','printUseOpen','printFileName','printSheets','printOrientation','printMargins','printFit','printArea','printBreaks','printEmptyP','printRun','printReset','printError','printSummary',
+    'fixFile','fixUseOpen','fixFileName','fixXml','fixRels','fixExternal','fixCalc','fixDefaults','fixDiagnose','fixRun','fixSalvage','fixReset','fixError','fixReport','fixDownload','fixTextDownload'].forEach(function (key) {
+    var id = 'repair-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+    repairDom[key] = document.getElementById(id);
+  });
+  repairDom.subtabs = [document.getElementById('repair-sub-bloat-btn'), document.getElementById('repair-sub-print-btn'), document.getElementById('repair-sub-fix-btn')];
+  repairDom.views = [document.getElementById('repair-view-bloat'), document.getElementById('repair-view-print'), document.getElementById('repair-view-fix')];
 
   var state = {
     file: null,
@@ -300,6 +313,7 @@
 
   var toastTimer = null;
   var vnState = { file: null, buffer: null, blob: null, base: '' };
+  var repairState = { bloatFile: null, bloatBlob: null, printFile: null, printBlob: null, fixFile: null, fixBlob: null, textBlob: null, diagnosis: null, salvage: null };
 
   /* ------------------------------ Tiện ích ------------------------------ */
 
@@ -1469,7 +1483,7 @@
   }
 
   function setTab(tab) {
-    if (['inspect', 'media', 'metadata', 'compress', 'vn'].indexOf(tab) === -1) tab = 'unlock';
+    if (['inspect', 'media', 'metadata', 'compress', 'vn', 'repair'].indexOf(tab) === -1) tab = 'unlock';
     var previous = tabs.active;
     tabs.active = tab;
     if (previous === 'media' && tab !== 'media') releaseMediaUrls();
@@ -1480,6 +1494,7 @@
     var isMetadata = tab === 'metadata';
     var isCompress = tab === 'compress';
     var isVn = tab === 'vn';
+    var isRepair = tab === 'repair';
 
     show(dom.tabUnlock, isUnlock);
     show(dom.tabInspect, isInspect);
@@ -1487,6 +1502,7 @@
     show(dom.tabMetadata, isMetadata);
     show(dom.tabCompress, isCompress);
     show(dom.tabVn, isVn);
+    show(dom.tabRepair, isRepair);
 
     toggleTabButton(dom.tabUnlockBtn, isUnlock);
     toggleTabButton(dom.tabInspectBtn, isInspect);
@@ -1494,6 +1510,7 @@
     toggleTabButton(dom.tabMetadataBtn, isMetadata);
     toggleTabButton(dom.tabCompressBtn, isCompress);
     toggleTabButton(dom.tabVnBtn, isVn);
+    toggleTabButton(dom.tabRepairBtn, isRepair);
 
     if (isMedia && mediaState.loaded) renderMediaList();
   }
@@ -2494,6 +2511,172 @@
     });
   }
 
+  function repairSetView(index) {
+    repairDom.views.forEach(function (view, i) { show(view, i === index); });
+    repairDom.subtabs.forEach(function (button, i) { toggleTabButton(button, i === index); });
+  }
+
+  function repairRenderRows(container, headers, rows) {
+    if (!container) return;
+    container.textContent = '';
+    var table = document.createElement('table'); table.className = 'repair-report-table';
+    var thead = document.createElement('thead'), tr = document.createElement('tr');
+    headers.forEach(function (value) { var th = document.createElement('th'); th.textContent = value; tr.appendChild(th); });
+    thead.appendChild(tr); table.appendChild(thead);
+    var tbody = document.createElement('tbody');
+    rows.forEach(function (values) { var row = document.createElement('tr'); values.forEach(function (value) { var td = document.createElement('td'); td.textContent = String(value); row.appendChild(td); }); tbody.appendChild(row); });
+    table.appendChild(tbody); container.appendChild(table);
+  }
+
+  function repairInputFile(file, kind) {
+    if (!file) return;
+    file.arrayBuffer().then(function (buffer) {
+      if (U.sniff(new Uint8Array(buffer)) === 'ole2') {
+        var cls = classifyOle2(buffer);
+        if (cls.kind === 'encrypted' || cls.kind === 'legacy') { setTab('unlock'); handleFile(file); return; }
+        setText(repairDom[kind + 'Error'], cls.message); show(repairDom[kind + 'Error'], true); return;
+      }
+      repairState[kind + 'File'] = file;
+      setText(repairDom[kind + 'FileName'], file.name);
+      if (kind === 'print' && /^(xlsx|xlsm)$/.test(U.extensionOf(file.name)) && Repair) {
+        Repair.listSheets(buffer).then(function (sheets) {
+          repairDom.printSheets.textContent = '';
+          sheets.forEach(function (sheet) { var option = document.createElement('option'); option.value = sheet.name; option.textContent = sheet.name; repairDom.printSheets.appendChild(option); });
+        }).catch(function () { repairDom.printSheets.textContent = ''; });
+      }
+    }).catch(function () { setText(repairDom[kind + 'Error'], 'Không đọc được file đã chọn.'); show(repairDom[kind + 'Error'], true); });
+  }
+
+  function repairUseOpen(kind) {
+    if (!state.file || !state.buffer || !state.wasDecrypted || !/^(xlsx|xlsm|docx|docm|pptx|pptm)$/.test(U.extensionOf(state.file.name))) {
+      showToast('Hãy mở và giải mã file ở tab 1 trước.', true); return;
+    }
+    var file = new File([state.buffer], state.file.name, { type: state.file.type });
+    repairInputFile(file, kind);
+  }
+
+  function repairClear(kind) {
+    if (kind === 'bloat') { repairState.bloatFile = null; repairState.bloatBlob = null; }
+    if (kind === 'print') { repairState.printFile = null; repairState.printBlob = null; repairDom.printSheets.textContent = ''; repairDom.printOrientation.value = ''; repairDom.printMargins.value = ''; repairDom.printFit.checked = false; repairDom.printArea.checked = false; repairDom.printBreaks.checked = false; repairDom.printEmptyP.checked = false; }
+    if (kind === 'fix') { repairState.fixFile = null; repairState.fixBlob = null; repairState.textBlob = null; repairState.diagnosis = null; repairState.salvage = null; repairDom.fixXml.checked = true; repairDom.fixRels.checked = false; repairDom.fixExternal.checked = false; repairDom.fixCalc.checked = false; repairDom.fixDefaults.checked = false; show(repairDom.fixRun, false); show(repairDom.fixSalvage, false); show(repairDom.fixDownload, false); show(repairDom.fixTextDownload, false); repairDom.fixReport.textContent = ''; }
+    var input = repairDom[kind + 'File']; if (input) input.value = '';
+    setText(repairDom[kind + 'FileName'], 'Chưa chọn file.');
+    setText(repairDom[kind + 'Error'], ''); show(repairDom[kind + 'Error'], false);
+    if (kind === 'bloat') { repairDom.bloatReport.textContent = ''; show(repairDom.bloatDownload, false); }
+    if (kind === 'print') { setText(repairDom.printSummary, ''); show(repairDom.printSummary, false); }
+  }
+
+  function repairDownload(blob, file, suffix) {
+    if (!blob || !file) return;
+    var ext = U.extensionOf(file.name), base = U.sanitizeBaseName(file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+    downloadBlob(blob, base + suffix + '.' + ext, ext);
+  }
+
+  async function runBloatRepair() {
+    var file = repairState.bloatFile;
+    if (!file || !Repair) { setText(repairDom.bloatError, 'Chọn file .xlsx hoặc .xlsm trước.'); show(repairDom.bloatError, true); return; }
+    if (!/^(xlsx|xlsm)$/.test(U.extensionOf(file.name))) { setText(repairDom.bloatError, 'Dọn phình chỉ hỗ trợ .xlsx/.xlsm.'); show(repairDom.bloatError, true); return; }
+    try {
+      var buffer = await file.arrayBuffer(), before = buffer.byteLength;
+      var result = await Repair.trimExcelBloat(buffer, { removeCalcChain: repairDom.removeCalcchain.checked, removeRefNames: repairDom.removeRefnames.checked, removePrintArea: repairDom.removePrintArea.checked });
+      repairState.bloatBlob = result.blob;
+      repairRenderRows(repairDom.bloatReport, ['Sheet', 'Dòng cuối: trước → sau', 'Cột cuối: trước → sau', 'Đã cắt row/cell'], result.report.map(function (r) { return [r.name, r.oldLastRow + ' → ' + r.newLastRow, r.oldLastCol + ' → ' + r.newLastCol, r.rowsRemoved + ' / ' + r.cellsRemoved]; }));
+      var p = document.createElement('p'); p.className = 'note'; p.textContent = 'Dung lượng ZIP ước tính: ' + formatBytes(before) + ' → ' + formatBytes(result.blob.size) + '. cellXfs: ' + result.cellXfs + ', fonts: ' + result.fonts + (result.styleWarning ? ' — styles.xml có nhiều cellXfs; không tự sửa bảng kiểu.' : ''); repairDom.bloatReport.appendChild(p);
+      show(repairDom.bloatDownload, true); setText(repairDom.bloatError, ''); show(repairDom.bloatError, false);
+    } catch (err) { setText(repairDom.bloatError, err && err.message || 'Không thể dọn file Excel.'); show(repairDom.bloatError, true); }
+  }
+
+  async function runPrintRepair() {
+    var file = repairState.printFile;
+    if (!file || !Repair) { setText(repairDom.printError, 'Chọn file Excel hoặc Word trước.'); show(repairDom.printError, true); return; }
+    var ext = U.extensionOf(file.name), sheetNames = Array.prototype.filter.call(repairDom.printSheets.options, function (o) { return o.selected; }).map(function (o) { return o.value; });
+    try {
+      var result = await Repair.normalizePrint(await file.arrayBuffer(), { ext: ext, orientation: repairDom.printOrientation.value, margins: repairDom.printMargins.value, fitWidth: repairDom.printFit.checked, removePrintArea: repairDom.printArea.checked, removeBreaks: repairDom.printBreaks.checked, removeTrailingParagraphs: repairDom.printEmptyP.checked, sheetNames: sheetNames });
+      repairState.printBlob = result.blob; repairDownload(result.blob, file, '-chuan-in');
+      setText(repairDom.printSummary, 'Đã chuẩn hóa A4. ' + (result.sheets.length ? 'Áp dụng cho ' + (sheetNames.length || result.sheets.length) + '/' + result.sheets.length + ' sheet.' : '')); show(repairDom.printSummary, true); setText(repairDom.printError, ''); show(repairDom.printError, false);
+    } catch (err) { setText(repairDom.printError, err && err.message || 'Không thể chuẩn hóa in ấn.'); show(repairDom.printError, true); }
+  }
+
+  function repairShowDiagnosis(diagnosis) {
+    var container = repairDom.fixReport; container.textContent = '';
+    var errors = diagnosis.errors.map(function (x) { return 'XML lỗi: ' + x.path; });
+    var rels = diagnosis.brokenRels.map(function (x) { return 'Relationship thiếu: ' + x.rels + ' → ' + x.target; });
+    [errors, rels].forEach(function (group) { group.forEach(function (line) { var p = document.createElement('p'); p.className = 'breakdown-item'; p.textContent = line; container.appendChild(p); }); });
+    var plan = [];
+    if (repairDom.fixXml.checked) plan.push('lọc ký tự XML cấm và escape dấu & trần');
+    if (repairDom.fixRels.checked) plan.push('gỡ Relationship hỏng không thuộc quan hệ lõi');
+    if (repairDom.fixExternal.checked) plan.push('dọn externalLinks cùng khai báo liên quan');
+    if (repairDom.fixCalc.checked) plan.push('gỡ calcChain bị thiếu');
+    if (repairDom.fixDefaults.checked) plan.push('bổ sung Default Content Type');
+    var summary = document.createElement('p'); summary.className = 'note'; summary.textContent = 'Đã quét ' + diagnosis.fileCount + ' XML/RELS; parsererror: ' + errors.length + '; Relationship hỏng: ' + rels.length + '. Mục sẽ sửa: ' + (plan.join('; ') || 'không chọn mục nào.'); container.appendChild(summary);
+  }
+
+  async function runFixDiagnosis() {
+    var file = repairState.fixFile;
+    if (!file || !Repair) { setText(repairDom.fixError, 'Chọn file Office trước.'); show(repairDom.fixError, true); return; }
+    var buffer = await file.arrayBuffer();
+    try {
+      repairState.diagnosis = await Repair.diagnoseOffice(buffer); repairShowDiagnosis(repairState.diagnosis);
+      show(repairDom.fixRun, true); show(repairDom.fixSalvage, false); setText(repairDom.fixError, ''); show(repairDom.fixError, false);
+    } catch (err) {
+      repairState.diagnosis = null; show(repairDom.fixRun, false); show(repairDom.fixSalvage, true);
+      setText(repairDom.fixError, 'JSZip không mở được gói. Có thể thử quét entry cục bộ: ' + (err && err.message || 'ZIP hỏng.')); show(repairDom.fixError, true);
+    }
+  }
+
+  async function runFixRepair() {
+    if (!repairState.fixFile || !Repair) return;
+    try {
+      var fixXml = repairDom.fixXml.checked;
+      var result = await Repair.repairOffice(await repairState.fixFile.arrayBuffer(), { removeControlChars: fixXml, escapeAmpersands: fixXml, removeBrokenRels: repairDom.fixRels.checked, removeExternalLinks: repairDom.fixExternal.checked, removeBrokenCalcChain: repairDom.fixCalc.checked, addDefaults: repairDom.fixDefaults.checked });
+      repairState.fixBlob = result.blob;
+      repairDom.fixReport.textContent = '';
+      var p = document.createElement('p'); p.className = 'note'; p.textContent = 'Đã sửa ' + result.changed.length + ' mục; XML parsererror còn lại: ' + result.errorsAfter.length + '; Relationship hỏng còn lại: ' + result.brokenRelsAfter.length + '.'; repairDom.fixReport.appendChild(p);
+      result.changed.forEach(function (line) { var row = document.createElement('p'); row.className = 'breakdown-item'; row.textContent = line; repairDom.fixReport.appendChild(row); });
+      result.errorsAfter.forEach(function (item) { var row = document.createElement('p'); row.className = 'breakdown-item'; row.textContent = 'Còn lỗi XML: ' + item.path; repairDom.fixReport.appendChild(row); });
+      show(repairDom.fixDownload, true); setText(repairDom.fixError, ''); show(repairDom.fixError, false);
+    } catch (err) { setText(repairDom.fixError, err && err.message || 'Không thể sửa file.'); show(repairDom.fixError, true); }
+  }
+
+  async function runFixSalvage() {
+    if (!repairState.fixFile || !Repair) return;
+    try {
+      repairState.salvage = await Repair.salvageCorruptZip(await repairState.fixFile.arrayBuffer());
+      repairState.fixBlob = repairState.salvage.zipBlob;
+      repairState.textBlob = new Blob([repairState.salvage.text || 'Không tìm thấy đoạn chữ đọc được.'], { type: 'text/plain;charset=utf-8' });
+      var lines = ['Entry đọc được: ' + repairState.salvage.entries.length, 'Đã khôi phục cấu trúc gói: ' + (repairState.salvage.recoverablePackage ? 'có' : 'không'), 'Đoạn văn bản tìm được: ' + repairState.salvage.textEntries.length];
+      if (repairState.salvage.recoverablePackage) show(repairDom.fixDownload, true);
+      show(repairDom.fixTextDownload, true);
+      repairDom.fixReport.textContent = '';
+      lines.concat(repairState.salvage.entries.map(function (e) { return e.name; })).forEach(function (line) { var p = document.createElement('p'); p.className = 'breakdown-item'; p.textContent = line; repairDom.fixReport.appendChild(p); });
+    } catch (err) { setText(repairDom.fixError, err && err.message || 'Không thể quét nội dung ZIP.'); show(repairDom.fixError, true); }
+  }
+
+  function bindRepair() {
+    if (!Repair) return;
+    repairDom.subtabs.forEach(function (button, index) { button.addEventListener('click', function () { repairSetView(index); }); });
+    [['bloat', repairDom.bloatFile], ['print', repairDom.printFile], ['fix', repairDom.fixFile]].forEach(function (pair) {
+      pair[1].addEventListener('change', function () { if (pair[1].files && pair[1].files[0]) repairInputFile(pair[1].files[0], pair[0]); });
+    });
+    [['bloat', repairDom.views[0]], ['print', repairDom.views[1]], ['fix', repairDom.views[2]]].forEach(function (pair) {
+      pair[1].addEventListener('dragover', function (event) { event.preventDefault(); });
+      pair[1].addEventListener('drop', function (event) {
+        event.preventDefault();
+        var files = event.dataTransfer && event.dataTransfer.files;
+        if (files && files.length) repairInputFile(files[0], pair[0]);
+      });
+    });
+    repairDom.bloatUseOpen.addEventListener('click', function () { repairUseOpen('bloat'); });
+    repairDom.printUseOpen.addEventListener('click', function () { repairUseOpen('print'); });
+    repairDom.fixUseOpen.addEventListener('click', function () { repairUseOpen('fix'); });
+    repairDom.bloatAnalyze.addEventListener('click', runBloatRepair); repairDom.bloatReset.addEventListener('click', function () { repairClear('bloat'); });
+    repairDom.printRun.addEventListener('click', runPrintRepair); repairDom.printReset.addEventListener('click', function () { repairClear('print'); });
+    repairDom.fixDiagnose.addEventListener('click', runFixDiagnosis); repairDom.fixRun.addEventListener('click', runFixRepair); repairDom.fixSalvage.addEventListener('click', runFixSalvage); repairDom.fixReset.addEventListener('click', function () { repairClear('fix'); });
+    repairDom.bloatDownload.addEventListener('click', function () { repairDownload(repairState.bloatBlob, repairState.bloatFile, '-don-gon'); });
+    repairDom.fixDownload.addEventListener('click', function () { repairDownload(repairState.fixBlob, repairState.fixFile, '-da-sua'); });
+    repairDom.fixTextDownload.addEventListener('click', function () { if (repairState.textBlob && repairState.fixFile) downloadBlob(repairState.textBlob, U.sanitizeBaseName(repairState.fixFile.name.replace(/\.[^.]+$/, ''), 'tai-lieu') + '-trich-xuat.txt', 'txt'); });
+  }
+
   function bindTabs() {
     if (dom.tabUnlockBtn) dom.tabUnlockBtn.addEventListener('click', function () { setTab('unlock'); });
     if (dom.tabInspectBtn) dom.tabInspectBtn.addEventListener('click', function () { setTab('inspect'); });
@@ -2501,6 +2684,7 @@
     if (dom.tabMetadataBtn) dom.tabMetadataBtn.addEventListener('click', function () { setTab('metadata'); });
     if (dom.tabCompressBtn) dom.tabCompressBtn.addEventListener('click', function () { setTab('compress'); });
     if (dom.tabVnBtn) dom.tabVnBtn.addEventListener('click', function () { setTab('vn'); });
+    if (dom.tabRepairBtn) dom.tabRepairBtn.addEventListener('click', function () { setTab('repair'); });
 
     if (dom.toInspectBtn) dom.toInspectBtn.addEventListener('click', function () {
       if (!state.buffer || !Inspect) return;
@@ -2738,6 +2922,7 @@
     bindMetadata();
     bindCompress();
     bindVn();
+    bindRepair();
     setTab('unlock');
     updateUnlockState();
     registerServiceWorker();

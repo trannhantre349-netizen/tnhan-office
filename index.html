@@ -45,6 +45,7 @@
     <button id="tab-metadata-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-metadata">Xóa Metadata</button>
     <button id="tab-compress-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-compress">Nén ảnh</button>
     <button id="tab-vn-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-vn">Chuyển mã TV</button>
+    <button id="tab-repair-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-repair">Sửa lỗi &amp; In ấn</button>
   </div>
 
   <div id="tab-unlock" class="tab-panel" role="tabpanel" aria-labelledby="tab-unlock-btn">
@@ -507,6 +508,58 @@
       <div class="actions"><button id="vn-convert" class="btn btn-primary" type="button" disabled>Xem trước chuyển mã</button><button id="vn-export" class="btn btn-ghost" type="button" disabled>Xuất Unicode</button><button id="vn-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
     </section>
   </div>
+
+  <div id="tab-repair" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-repair-btn">
+    <section class="card" aria-labelledby="repair-title">
+      <h2 id="repair-title" class="card-title">Sửa lỗi &amp; In ấn</h2>
+      <div class="repair-subtabs" role="tablist" aria-label="Công cụ sửa lỗi và in ấn">
+        <button id="repair-sub-bloat-btn" class="mode-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="repair-view-bloat">Dọn phình Excel</button>
+        <button id="repair-sub-print-btn" class="mode-btn" type="button" role="tab" aria-selected="false" aria-controls="repair-view-print">Chuẩn hóa In ấn</button>
+        <button id="repair-sub-fix-btn" class="mode-btn" type="button" role="tab" aria-selected="false" aria-controls="repair-view-fix">Cấp cứu file lỗi</button>
+      </div>
+      <section id="repair-view-bloat" class="repair-view" role="tabpanel" aria-labelledby="repair-sub-bloat-btn">
+        <h3 class="sub-title">Dọn phình Excel</h3>
+        <p class="note">Chỉ áp dụng .xlsx/.xlsm. Xử lý XML cục bộ; không thay đổi sâu styles.xml.</p>
+        <div class="actions"><label class="btn btn-ghost" for="repair-bloat-file">Chọn file Excel</label><input id="repair-bloat-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm"><button id="repair-bloat-use-open" class="btn btn-ghost" type="button">Dùng file đang mở ở tab 1</button></div>
+        <p id="repair-bloat-file-name" class="note">Chưa chọn file.</p>
+        <label class="option-label"><input id="repair-remove-calcchain" type="checkbox" checked> Xóa calcChain (Excel sẽ tự dựng lại; gỡ luôn Relationship và Override tương ứng)</label>
+        <label class="option-label"><input id="repair-remove-refnames" type="checkbox"> Dọn definedName trỏ tới #REF!</label>
+        <label class="option-label"><input id="repair-remove-print-area" type="checkbox"> Bao gồm cả _xlnm.Print_Area trong mục dọn tên lỗi</label>
+        <div class="actions"><button id="repair-bloat-analyze" class="btn btn-primary" type="button">Phân tích và dọn</button><button id="repair-bloat-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+        <p id="repair-bloat-error" class="alert alert-error is-hidden" role="alert"></p><div id="repair-bloat-report" class="breakdown" aria-live="polite"></div><button id="repair-bloat-download" class="btn btn-primary is-hidden" type="button">Tải file đã dọn</button>
+      </section>
+      <section id="repair-view-print" class="repair-view is-hidden" role="tabpanel" aria-labelledby="repair-sub-print-btn">
+        <h3 class="sub-title">Chuẩn hóa In ấn</h3>
+        <p class="note">Excel: A4, hướng giấy và lề trang; Word: khổ A4. Chọn sheet cụ thể hoặc giữ nguyên “Tất cả sheet”.</p>
+        <p class="note">Nếu Office bị treo/lỗi do Add-in trên máy, hãy nhấn Win + R gõ <code>excel /safe</code> hoặc <code>winword /safe</code> để tắt Add-in xung đột.</p>
+        <div class="actions"><label class="btn btn-ghost" for="repair-print-file">Chọn Excel/Word</label><input id="repair-print-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm"><button id="repair-print-use-open" class="btn btn-ghost" type="button">Dùng file đang mở ở tab 1</button></div>
+        <p id="repair-print-file-name" class="note">Chưa chọn file.</p>
+        <label class="output-name-label" for="repair-print-sheets">Sheet Excel áp dụng</label><select id="repair-print-sheets" class="output-name-input" multiple size="4" aria-describedby="repair-print-sheet-hint"></select><p id="repair-print-sheet-hint" class="note">Không chọn sheet nào nghĩa là áp dụng cho tất cả.</p>
+        <label class="output-name-label" for="repair-print-orientation">Hướng giấy</label><select id="repair-print-orientation" class="output-name-input"><option value="">Giữ nguyên</option><option value="portrait">Dọc portrait</option><option value="landscape">Ngang landscape</option></select>
+        <label class="output-name-label" for="repair-print-margins">Lề trang Excel</label><select id="repair-print-margins" class="output-name-input"><option value="">Giữ nguyên</option><option value="narrow">Hẹp</option><option value="normal">Vừa</option></select>
+        <label class="option-label"><input id="repair-print-fit" type="checkbox"> Fit 1 trang ngang (FitToWidth=1, chiều cao tự do)</label>
+        <label class="option-label"><input id="repair-print-area" type="checkbox"> Xóa _xlnm.Print_Area</label>
+        <label class="option-label"><input id="repair-print-breaks" type="checkbox"> Xóa ngắt trang hàng/cột trong Excel</label>
+        <label class="option-label"><input id="repair-print-empty-p" type="checkbox"> Word: xóa đoạn trống/ngắt trang thừa cuối tài liệu</label>
+        <div class="actions"><button id="repair-print-run" class="btn btn-primary" type="button">Chuẩn hóa và tải file</button><button id="repair-print-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+        <p id="repair-print-error" class="alert alert-error is-hidden" role="alert"></p><p id="repair-print-summary" class="alert alert-ok is-hidden" role="status"></p>
+      </section>
+      <section id="repair-view-fix" class="repair-view is-hidden" role="tabpanel" aria-labelledby="repair-sub-fix-btn">
+        <h3 class="sub-title">Cấp cứu file lỗi</h3>
+        <p class="note">Quét XML/Relationship, thử các sửa chữa nhẹ đã chọn; nếu ZIP không mở được, thử khôi phục entry và trích chữ đọc được.</p>
+        <p class="note">Nếu Office bị treo/lỗi do Add-in trên máy, hãy nhấn Win + R gõ <code>excel /safe</code> hoặc <code>winword /safe</code> để tắt Add-in xung đột.</p>
+        <div class="actions"><label class="btn btn-ghost" for="repair-fix-file">Chọn file Office</label><input id="repair-fix-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm"><button id="repair-fix-use-open" class="btn btn-ghost" type="button">Dùng file đang mở ở tab 1</button></div>
+        <p id="repair-fix-file-name" class="note">Chưa chọn file.</p>
+        <label class="option-label"><input id="repair-fix-xml" type="checkbox" checked> Lọc ký tự XML cấm và escape dấu &amp; trần</label>
+        <label class="option-label"><input id="repair-fix-rels" type="checkbox"> Gỡ Relationship hỏng (không đụng quan hệ lõi)</label>
+        <label class="option-label"><input id="repair-fix-external" type="checkbox"> Dọn externalLinks cùng khai báo workbook/Relationship/Content Types</label>
+        <label class="option-label"><input id="repair-fix-calc" type="checkbox"> Gỡ calcChain bị thiếu</label>
+        <label class="option-label"><input id="repair-fix-defaults" type="checkbox"> Bổ sung Default Content Type còn thiếu cho ảnh/XML phổ biến</label>
+        <div class="actions"><button id="repair-fix-diagnose" class="btn btn-primary" type="button">Chẩn đoán và xem mục sẽ sửa</button><button id="repair-fix-run" class="btn btn-primary is-hidden" type="button">Sửa nhẹ và tải file</button><button id="repair-fix-salvage" class="btn btn-ghost is-hidden" type="button">Thử khôi phục entry / trích văn bản</button><button id="repair-fix-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+        <p id="repair-fix-error" class="alert alert-error is-hidden" role="alert"></p><div id="repair-fix-report" class="breakdown" aria-live="polite"></div><button id="repair-fix-download" class="btn btn-primary is-hidden" type="button">Tải file đã sửa</button><button id="repair-fix-text-download" class="btn btn-ghost is-hidden" type="button">Tải văn bản đã trích xuất (.txt)</button>
+      </section>
+    </section>
+  </div>
 </main>
 
 <footer class="site-footer">
@@ -525,6 +578,7 @@
 <script src="./js/office-inspect.js"></script>
 <script src="./js/office-optimize.js"></script>
 <script src="./js/office-unlock.js"></script>
+<script src="./js/office-repair.js"></script>
 <script src="./js/vn-encoding.js"></script>
 <script src="./js/app.js"></script>
 </body>
