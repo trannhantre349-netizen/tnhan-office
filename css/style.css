@@ -1054,6 +1054,78 @@ body {
   border-top: 1px solid var(--border);
 }
 
+.diff-files {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.diff-file-slot {
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.diff-drop {
+  min-height: 74px;
+  margin-top: 8px;
+  padding: 12px;
+}
+
+.diff-drop .drop-main {
+  font-size: 0.88rem;
+}
+
+.diff-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.diff-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.diff-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.diff-table th,
+.diff-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.diff-table th {
+  background: var(--surface-soft);
+}
+
+.diff-row-added { background: var(--ok-soft); }
+.diff-row-removed { background: var(--danger-soft); }
+.diff-row-changed { background: var(--surface-soft); }
+.diff-row-added td:first-child { border-left: 3px solid var(--ok); }
+.diff-row-removed td:first-child { border-left: 3px solid var(--danger); }
+.diff-row-changed td:first-child { border-left: 3px solid var(--focus); }
+.diff-table mark { color: var(--text); background: var(--focus); border-radius: 2px; }
+
+@media (max-width: 650px) {
+  .diff-files { grid-template-columns: minmax(0, 1fr); }
+}
+
 .repair-view {
   min-width: 0;
 }

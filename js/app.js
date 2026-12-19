@@ -14,6 +14,7 @@
   var VnEncoding = window.VnEncoding;
   var Repair = window.OfficeRepair;
   var Sanitize = window.OfficeSanitize;
+  var Diff = window.OfficeDiff;
   var ACCEPTED = ['xlsx', 'xlsm', 'docx', 'docm', 'pptx', 'pptm'];
   var LEGACY_STREAMS = ['Workbook', 'Book', 'WordDocument', 'PowerPoint Document'];
   var ENCRYPT_TAB_MSG = 'File này đặt mật khẩu mở file — hãy chuyển sang tab "Gỡ khóa & Sheet ẩn" và nhập mật khẩu gốc để xử lý.';
@@ -199,7 +200,9 @@
     tabRepairBtn: document.getElementById('tab-repair-btn'),
     tabRepair: document.getElementById('tab-repair'),
     tabSanitizeBtn: document.getElementById('tab-sanitize-btn'),
-    tabSanitize: document.getElementById('tab-sanitize')
+    tabSanitize: document.getElementById('tab-sanitize'),
+    tabDiffBtn: document.getElementById('tab-diff-btn'),
+    tabDiff: document.getElementById('tab-diff')
   };
 
   var sanitizeDom = {};
@@ -208,6 +211,12 @@
     sanitizeDom[key] = document.getElementById(id);
   });
   var sanitizeState = { file: null, buffer: null, found: null, blob: null, notesBlob: null, extension: '', outputExtension: '' };
+  var diffDom = {};
+  ['beforeFile','beforeDrop','beforeName','afterFile','afterDrop','afterName','error','compareFormulas','run','reset','results','summary','note','filter','exportCsv','exportTxt','tableWrap','more'].forEach(function (key) {
+    var id = 'diff-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+    diffDom[key] = document.getElementById(id);
+  });
+  var diffState = { before: { file: null, buffer: null, seq: 0 }, after: { file: null, buffer: null, seq: 0 }, result: null, visibleCount: 300 };
 
   var repairDom = {};
   ['bloatFile','bloatUseOpen','bloatFileName','removeCalcchain','removeRefnames','removePrintArea','bloatAnalyze','bloatReset','bloatError','bloatReport','bloatDownload',
@@ -1493,7 +1502,7 @@
   }
 
   function setTab(tab) {
-    if (['inspect', 'media', 'metadata', 'compress', 'vn', 'repair', 'sanitize'].indexOf(tab) === -1) tab = 'unlock';
+    if (['inspect', 'media', 'metadata', 'compress', 'vn', 'repair', 'sanitize', 'diff'].indexOf(tab) === -1) tab = 'unlock';
     var previous = tabs.active;
     tabs.active = tab;
     if (previous === 'media' && tab !== 'media') releaseMediaUrls();
@@ -1506,6 +1515,7 @@
     var isVn = tab === 'vn';
     var isRepair = tab === 'repair';
     var isSanitize = tab === 'sanitize';
+    var isDiff = tab === 'diff';
 
     show(dom.tabUnlock, isUnlock);
     show(dom.tabInspect, isInspect);
@@ -1515,6 +1525,7 @@
     show(dom.tabVn, isVn);
     show(dom.tabRepair, isRepair);
     show(dom.tabSanitize, isSanitize);
+    show(dom.tabDiff, isDiff);
 
     toggleTabButton(dom.tabUnlockBtn, isUnlock);
     toggleTabButton(dom.tabInspectBtn, isInspect);
@@ -1524,6 +1535,7 @@
     toggleTabButton(dom.tabVnBtn, isVn);
     toggleTabButton(dom.tabRepairBtn, isRepair);
     toggleTabButton(dom.tabSanitizeBtn, isSanitize);
+    toggleTabButton(dom.tabDiffBtn, isDiff);
 
     if (isMedia && mediaState.loaded) renderMediaList();
   }
@@ -2835,6 +2847,173 @@
     });
   }
 
+  function diffFamily(file) {
+    if (!file) return '';
+    var ext = U.extensionOf(file.name);
+    if (/^(xlsx|xlsm)$/.test(ext)) return 'excel';
+    if (/^(docx|docm)$/.test(ext)) return 'word';
+    return '';
+  }
+
+  function diffRefreshRun() {
+    var a = diffState.before, b = diffState.after;
+    diffDom.run.disabled = !(a.file && b.file && a.buffer && b.buffer && diffFamily(a.file) && diffFamily(a.file) === diffFamily(b.file));
+  }
+
+  function diffClearResult() {
+    diffState.result = null; diffState.visibleCount = 300;
+    diffDom.tableWrap.textContent = '';
+    show(diffDom.results, false); show(diffDom.more, false);
+    setText(diffDom.error, ''); show(diffDom.error, false);
+  }
+
+  async function diffLoadFile(which, file) {
+    var slot = diffState[which], input = diffDom[which + 'File'], nameNode = diffDom[which + 'Name'];
+    slot.seq++; var seq = slot.seq;
+    slot.file = file || null; slot.buffer = null;
+    setText(nameNode, file ? file.name : 'Chưa chọn file.');
+    diffClearResult(); diffRefreshRun();
+    if (!file) return;
+    try {
+      var buffer = await file.arrayBuffer();
+      if (seq !== slot.seq) return;
+      if (U.sniff(new Uint8Array(buffer)) === 'ole2') {
+        var cls = classifyOle2(buffer);
+        var message = cls.kind === 'encrypted' ? 'File có mật khẩu mở; hãy nhập mật khẩu gốc ở tab Gỡ khóa & Sheet ẩn.' : cls.kind === 'legacy' ? 'Định dạng Office cũ (.xls/.doc/.ppt); hãy lưu sang .xlsx/.docx trước khi so sánh.' : cls.message;
+        slot.file = null; setText(diffDom.error, message); show(diffDom.error, true); diffRefreshRun();
+        if (cls.kind === 'encrypted' || cls.kind === 'legacy') { showToast(message, true); setTab('unlock'); handleFile(file); }
+        return;
+      }
+      if (!diffFamily(file)) throw new Error('Chỉ hỗ trợ Excel (.xlsx/.xlsm) hoặc Word (.docx/.docm).');
+      slot.buffer = buffer;
+      diffRefreshRun();
+      if (diffState.before.buffer && diffState.after.buffer && diffFamily(diffState.before.file) !== diffFamily(diffState.after.file)) {
+        setText(diffDom.error, 'Hai file phải cùng họ: đều là Excel (.xlsx/.xlsm) hoặc đều là Word (.docx/.docm).'); show(diffDom.error, true); diffDom.run.disabled = true;
+      }
+    } catch (err) {
+      if (seq !== slot.seq) return;
+      slot.file = null; slot.buffer = null;
+      setText(diffDom.error, err && err.message || 'Không thể đọc file để so sánh.'); show(diffDom.error, true); diffRefreshRun();
+    }
+  }
+
+  function diffRowClass(type) {
+    if (type === 'added') return 'diff-row-added';
+    if (type === 'removed') return 'diff-row-removed';
+    if (type === 'changed' || type === 'value-changed' || type === 'formula-changed') return 'diff-row-changed';
+    return '';
+  }
+
+  function diffTypeLabel(type) {
+    if (type === 'added') return '+ Thêm mới';
+    if (type === 'removed') return '- Đã xóa';
+    if (type === 'formula-changed') return '~ Công thức';
+    if (type === 'value-changed') return '~ Giá trị';
+    if (type === 'changed') return '~ Sửa';
+    return 'Giống nhau';
+  }
+
+  function diffAppendWordTokens(cell, tokens, side, fallback) {
+    if (!tokens) { cell.textContent = fallback || ''; return; }
+    tokens.forEach(function (token) {
+      if (side === 'old' && token.side === 'added') return;
+      if (side === 'new' && token.side === 'removed') return;
+      var node = document.createElement(token.changed ? 'mark' : 'span');
+      node.textContent = token.text; cell.appendChild(node);
+    });
+  }
+
+  function diffValueCell(value, formula) {
+    var cell = document.createElement('td'), content = document.createElement('span');
+    content.textContent = value === undefined || value === null ? '' : String(value); cell.appendChild(content);
+    if (formula) { var f = document.createElement('small'); f.className = 'diff-formula'; f.textContent = 'Công thức: ' + formula; cell.appendChild(f); }
+    return cell;
+  }
+
+  function diffRender() {
+    var result = diffState.result;
+    if (!result) return;
+    show(diffDom.results, true);
+    setText(diffDom.summary, '+thêm ' + result.summary.added + '  ·  -xóa ' + result.summary.removed + '  ·  ~sửa ' + result.summary.changed);
+    setText(diffDom.note, result.note || ''); show(diffDom.note, !!result.note);
+    var filtered = Diff.getDiffPage(result, 0, diffState.visibleCount, diffDom.filter.value);
+    var table = document.createElement('table'); table.className = 'diff-table';
+    var head = document.createElement('thead'), headRow = document.createElement('tr');
+    var labels = result.kind === 'word' ? ['Thay đổi','Bản gốc (v1)','Bản mới (v2)'] : ['Thay đổi','Sheet / ô','Bản gốc (v1)','Bản mới (v2)'];
+    labels.forEach(function (label) { var th = document.createElement('th'); th.textContent = label; headRow.appendChild(th); });
+    head.appendChild(headRow); table.appendChild(head);
+    var body = document.createElement('tbody');
+    filtered.rows.forEach(function (item) {
+      var row = document.createElement('tr'); row.className = diffRowClass(item.type);
+      var type = document.createElement('td'); type.textContent = diffTypeLabel(item.type); row.appendChild(type);
+      if (result.kind === 'word') {
+        var oldText = document.createElement('td'), newText = document.createElement('td');
+        diffAppendWordTokens(oldText, item.tokens, 'old', item.oldText);
+        diffAppendWordTokens(newText, item.tokens, 'new', item.newText);
+        row.appendChild(oldText); row.appendChild(newText);
+      } else {
+        var location = document.createElement('td'); location.textContent = item.sheet + (item.cell ? ' · ' + item.cell : ''); row.appendChild(location);
+        row.appendChild(diffValueCell(item.oldValue, item.oldFormula)); row.appendChild(diffValueCell(item.newValue, item.newFormula));
+      }
+      body.appendChild(row);
+    });
+    table.appendChild(body); diffDom.tableWrap.textContent = ''; diffDom.tableWrap.appendChild(table);
+    show(diffDom.more, filtered.total > filtered.rows.length);
+  }
+
+  async function diffRun() {
+    if (diffDom.run.disabled || !Diff) return;
+    diffDom.run.disabled = true;
+    try {
+      var family = diffFamily(diffState.before.file);
+      diffState.result = family === 'word'
+        ? await Diff.diffDocx(diffState.before.buffer, diffState.after.buffer)
+        : await Diff.diffXlsx(diffState.before.buffer, diffState.after.buffer, { compareFormulas: diffDom.compareFormulas.checked });
+      diffState.visibleCount = 300; diffRender();
+    } catch (err) {
+      setText(diffDom.error, err && err.message || 'Không thể so sánh hai file.'); show(diffDom.error, true);
+    } finally { diffRefreshRun(); }
+  }
+
+  function diffExport(format) {
+    if (!diffState.result) return;
+    var base1 = U.sanitizeBaseName(diffState.before.file.name.replace(/\.[^.]+$/, ''), 'v1').slice(0, 40);
+    var base2 = U.sanitizeBaseName(diffState.after.file.name.replace(/\.[^.]+$/, ''), 'v2').slice(0, 40);
+    var base = U.sanitizeBaseName('so-sanh-' + base1 + '-vs-' + base2, 'so-sanh').slice(0, 112);
+    var ext = format === 'csv' ? 'csv' : 'txt';
+    var content = format === 'csv' ? Diff.exportDiffCsv(diffState.result) : Diff.exportDiffTxt(diffState.result);
+    triggerDownload(new Blob([content], { type: format === 'csv' ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8' }), base + '.' + ext);
+  }
+
+  function diffReset() {
+    diffState.before.seq++; diffState.after.seq++;
+    diffState.before.file = diffState.before.buffer = null; diffState.after.file = diffState.after.buffer = null;
+    diffState.result = null; diffState.visibleCount = 300;
+    diffDom.beforeFile.value = ''; diffDom.afterFile.value = '';
+    setText(diffDom.beforeName, 'Chưa chọn file.'); setText(diffDom.afterName, 'Chưa chọn file.');
+    diffDom.compareFormulas.checked = true; diffDom.filter.value = 'all';
+    diffDom.tableWrap.textContent = ''; setText(diffDom.summary, ''); setText(diffDom.note, '');
+    setText(diffDom.error, ''); show(diffDom.error, false); show(diffDom.results, false); show(diffDom.more, false);
+    diffRefreshRun();
+  }
+
+  function bindDiff() {
+    [['before', diffDom.beforeFile, diffDom.beforeDrop], ['after', diffDom.afterFile, diffDom.afterDrop]].forEach(function (entry) {
+      var slot = entry[0], input = entry[1], drop = entry[2];
+      input.addEventListener('change', function () { if (input.files && input.files[0]) diffLoadFile(slot, input.files[0]); });
+      drop.addEventListener('click', function () { input.click(); });
+      drop.addEventListener('keydown', function (event) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); input.click(); } });
+      drop.addEventListener('dragover', function (event) { event.preventDefault(); });
+      drop.addEventListener('drop', function (event) { event.preventDefault(); var files = event.dataTransfer && event.dataTransfer.files; if (files && files[0]) diffLoadFile(slot, files[0]); });
+    });
+    diffDom.run.addEventListener('click', diffRun);
+    diffDom.reset.addEventListener('click', diffReset);
+    diffDom.filter.addEventListener('change', function () { diffState.visibleCount = 300; diffRender(); });
+    diffDom.more.addEventListener('click', function () { diffState.visibleCount += 300; diffRender(); });
+    diffDom.exportCsv.addEventListener('click', function () { diffExport('csv'); });
+    diffDom.exportTxt.addEventListener('click', function () { diffExport('txt'); });
+  }
+
   function bindTabs() {
     if (dom.tabUnlockBtn) dom.tabUnlockBtn.addEventListener('click', function () { setTab('unlock'); });
     if (dom.tabInspectBtn) dom.tabInspectBtn.addEventListener('click', function () { setTab('inspect'); });
@@ -2844,6 +3023,7 @@
     if (dom.tabVnBtn) dom.tabVnBtn.addEventListener('click', function () { setTab('vn'); });
     if (dom.tabRepairBtn) dom.tabRepairBtn.addEventListener('click', function () { setTab('repair'); });
     if (dom.tabSanitizeBtn) dom.tabSanitizeBtn.addEventListener('click', function () { setTab('sanitize'); });
+    if (dom.tabDiffBtn) dom.tabDiffBtn.addEventListener('click', function () { setTab('diff'); });
 
     if (dom.toInspectBtn) dom.toInspectBtn.addEventListener('click', function () {
       if (!state.buffer || !Inspect) return;
@@ -3083,6 +3263,7 @@
     bindVn();
     bindRepair();
     bindSanitize();
+    bindDiff();
     setTab('unlock');
     updateUnlockState();
     registerServiceWorker();
