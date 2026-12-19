@@ -528,7 +528,10 @@
         <label class="option-label"><input id="repair-remove-calcchain" type="checkbox" checked> Xóa calcChain (Excel sẽ tự dựng lại; gỡ luôn Relationship và Override tương ứng)</label>
         <label class="option-label"><input id="repair-remove-refnames" type="checkbox"> Dọn definedName trỏ tới #REF!</label>
         <label class="option-label"><input id="repair-remove-print-area" type="checkbox"> Bao gồm cả _xlnm.Print_Area trong mục dọn tên lỗi</label>
+        <label class="option-label"><input id="repair-dedupe-styles" type="checkbox"> Gộp style trùng lặp trong styles.xml (hữu ích khi Excel phình style hoặc báo quá nhiều định dạng)</label>
+        <label class="option-label"><input id="repair-unhide" type="checkbox"> Hiện hàng/cột ẩn và gỡ bộ lọc kẹt</label>
         <div class="actions"><button id="repair-bloat-analyze" class="btn btn-primary" type="button">Phân tích và dọn</button><button id="repair-bloat-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+        <div class="actions"><button id="repair-scan-errors" class="btn btn-ghost" type="button">Quét lỗi công thức</button><button id="repair-error-csv" class="btn btn-ghost is-hidden" type="button">Xuất lỗi CSV</button></div><div id="repair-error-report" class="breakdown" aria-live="polite"></div><button id="repair-error-more" class="btn btn-ghost is-hidden" type="button">Xem thêm</button>
         <p id="repair-bloat-error" class="alert alert-error is-hidden" role="alert"></p><div id="repair-bloat-report" class="breakdown" aria-live="polite"></div><button id="repair-bloat-download" class="btn btn-primary is-hidden" type="button">Tải file đã dọn</button>
       </section>
       <section id="repair-view-print" class="repair-view is-hidden" role="tabpanel" aria-labelledby="repair-sub-print-btn">
@@ -571,11 +574,15 @@
       <div class="actions"><label class="btn btn-ghost" for="sanitize-file">Chọn file Office</label><input id="sanitize-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm"><button id="sanitize-use-open" class="btn btn-ghost" type="button">Dùng file đang mở ở tab 1</button></div>
       <p id="sanitize-file-name" class="note">Chưa chọn file.</p>
       <p id="sanitize-error" class="alert alert-error is-hidden" role="alert"></p>
+      <p id="sanitize-signature-warning" class="alert alert-warn is-hidden" role="alert">File có chứa chữ ký số Office — chỉnh sửa và xuất lại có thể làm mất hiệu lực chữ ký số gốc.</p>
+      <div class="actions"><button id="sanitize-links-csv" class="btn btn-ghost is-hidden" type="button">Xuất danh sách liên kết CSV</button><button id="sanitize-links-txt" class="btn btn-ghost is-hidden" type="button">Xuất danh sách liên kết TXT</button></div><div id="sanitize-links-list" class="breakdown" aria-live="polite"></div>
       <div id="sanitize-findings" class="breakdown" aria-live="polite"></div>
       <div id="sanitize-groups" class="sanitize-groups is-hidden">
         <section id="sanitize-macro-group" class="sanitize-group is-hidden"><h3 class="sub-title">Gỡ Macro &amp; Liên kết ngoài</h3>
           <label id="sanitize-macro-option" class="option-label is-hidden"><input id="sanitize-macros" type="checkbox"> Gỡ macro và đổi sang định dạng không macro</label>
           <label id="sanitize-links-option" class="option-label is-hidden"><input id="sanitize-links" type="checkbox"> Gỡ Liên kết ngoài</label>
+          <label id="sanitize-remove-external-content-option" class="option-label is-hidden"><input id="sanitize-remove-external-content" type="checkbox"> Gỡ hyperlink và Relationship ngoài trong nội dung (tắt mặc định)</label>
+          <label id="sanitize-remove-watermark-option" class="option-label is-hidden"><input id="sanitize-remove-watermark" type="checkbox"> Gỡ watermark Word đã nhận diện</label>
           <label id="sanitize-connections-option" class="option-label is-hidden"><input id="sanitize-connections" type="checkbox"> Gỡ connections và queryTables</label>
           <p id="sanitize-active-warning" class="note is-hidden">Nút hoặc ActiveX có thể ngừng chạy sau khi gỡ macro.</p>
         </section>
@@ -639,6 +646,7 @@
       <div class="repair-subtabs" role="tablist" aria-label="Chế độ dữ liệu">
         <button id="merge-mode-btn" class="mode-btn is-active" type="button" role="tab" aria-selected="true">Gộp nhiều Excel</button>
         <button id="export-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">Xuất CSV / JSON</button>
+        <button id="extract-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">Tách Excel &amp; Trích chữ</button>
       </div>
       <section id="merge-view" aria-labelledby="merge-title">
         <label class="btn btn-ghost" for="merge-files">Thêm file Excel</label>
@@ -667,6 +675,12 @@
         <div class="actions"><button id="export-select-all" class="btn btn-ghost" type="button">Chọn tất cả</button><button id="export-select-none" class="btn btn-ghost" type="button">Bỏ chọn</button></div>
         <div class="merge-options"><label>Dấu phân tách CSV <select id="export-delimiter"><option value=",">Dấu phẩy (,)</option><option value=";">Chấm phẩy (;)</option></select></label><label>Dòng làm key JSON <select id="export-header-row"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label></div>
         <div class="actions"><button id="export-csv" class="btn btn-primary" type="button" disabled>Xuất CSV</button><button id="export-json" class="btn btn-primary" type="button" disabled>Xuất JSON</button><button id="export-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+      </section>
+      <section id="extract-view" class="is-hidden" aria-labelledby="merge-title">
+        <label class="btn btn-ghost" for="extract-file">Chọn file Excel / Word / PowerPoint</label><input id="extract-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm">
+        <p id="extract-file-name" class="note">Chưa chọn file.</p><div id="extract-sheets" class="merge-sheets"></div><div class="actions"><button id="extract-select-all" class="btn btn-ghost" type="button">Chọn tất cả</button><button id="extract-select-none" class="btn btn-ghost" type="button">Bỏ chọn</button></div>
+        <label class="option-label"><input id="extract-notes" type="checkbox"> Ghép Speaker Notes của PowerPoint</label><label>Định dạng văn bản <select id="extract-format"><option value="md">Markdown (.md)</option><option value="txt">Văn bản (.txt)</option></select></label>
+        <div class="actions"><button id="extract-run" class="btn btn-primary" type="button" disabled>Tách sheet / Trích chữ</button><button id="extract-sheet-text" class="btn btn-ghost" type="button" disabled>Trích bảng Excel thành văn bản</button><button id="extract-cancel" class="btn btn-ghost is-hidden" type="button">Hủy</button><button id="extract-reset" class="btn btn-ghost" type="button">Làm mới</button></div><progress id="extract-progress" class="is-hidden" max="100" value="0"></progress><p id="extract-error" class="alert alert-error is-hidden" role="alert"></p>
       </section>
     </section>
   </div>

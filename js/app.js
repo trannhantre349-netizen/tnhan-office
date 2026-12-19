@@ -209,7 +209,7 @@
   };
 
   var sanitizeDom = {};
-  ['file','useOpen','fileName','error','findings','groups','macroGroup','macroOption','macros','linksOption','links','connectionsOption','connections','activeWarning','finalGroup','markFinal','wordGroup','trackOption','track','commentsOption','comments','fontsOption','fonts','notesOption','notes','extractNotes','run','reset','result','report','download'].forEach(function (key) {
+  ['file','useOpen','fileName','error','findings','groups','macroGroup','macroOption','macros','linksOption','links','connectionsOption','connections','activeWarning','finalGroup','markFinal','wordGroup','trackOption','track','commentsOption','comments','fontsOption','fonts','notesOption','notes','extractNotes','run','reset','result','report','download','signatureWarning','linksCsv','linksTxt','linksList','removeExternalContent','removeExternalContentOption','removeWatermark','removeWatermarkOption'].forEach(function (key) {
     var id = 'sanitize-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
     sanitizeDom[key] = document.getElementById(id);
   });
@@ -221,19 +221,21 @@
   });
   var diffState = { before: { file: null, buffer: null, seq: 0 }, after: { file: null, buffer: null, seq: 0 }, result: null, visibleCount: 300 };
   var mergeDom = {};
-  ['modeBtn','exportModeBtn','mergeView','exportView','files','queue','headerRow','sheetMode','sheetNameWrap','sheetName','sourceColumn','skipEmpty','error','warning','progress','run','cancel','reset','result','exportFile','exportFileName','exportError','sheets','selectAll','selectNone','delimiter','exportHeaderRow','exportCsv','exportJson','exportReset'].forEach(function (key) {
+  ['modeBtn','exportModeBtn','extractModeBtn','mergeView','exportView','extractView','files','queue','headerRow','sheetMode','sheetNameWrap','sheetName','sourceColumn','skipEmpty','error','warning','progress','run','cancel','reset','result','exportFile','exportFileName','exportError','sheets','selectAll','selectNone','delimiter','exportHeaderRow','exportCsv','exportJson','exportReset','extractFile','extractFileName','extractSheets','extractSelectAll','extractSelectNone','extractNotes','extractFormat','extractRun','extractSheetText','extractCancel','extractReset','extractProgress','extractError'].forEach(function (key) {
     var id = 'merge-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
     if (key.indexOf('export') === 0) id = key === 'exportModeBtn' ? 'export-mode-btn' : key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+    if (key === 'extractModeBtn') id = 'extract-mode-btn';
+    if (key.indexOf('extract') === 0 && key !== 'extractModeBtn') id = key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
     if (key === 'selectAll') id = 'export-select-all';
     if (key === 'selectNone') id = 'export-select-none';
     if (key === 'sheets') id = 'export-sheets';
     if (key === 'delimiter') id = 'export-delimiter';
     mergeDom[key] = document.getElementById(id);
   });
-  var mergeState = { queue: [], controller: null, running: false, exportFile: null, exportBook: null };
+  var mergeState = { queue: [], controller: null, running: false, exportFile: null, exportBook: null, extractFile:null, extractBuffer:null, extractBook:null };
 
   var repairDom = {};
-  ['bloatFile','bloatUseOpen','bloatFileName','removeCalcchain','removeRefnames','removePrintArea','bloatAnalyze','bloatReset','bloatError','bloatReport','bloatDownload',
+  ['bloatFile','bloatUseOpen','bloatFileName','removeCalcchain','removeRefnames','removePrintArea','dedupeStyles','unhide','scanErrors','errorCsv','errorReport','errorMore','bloatAnalyze','bloatReset','bloatError','bloatReport','bloatDownload',
     'printFile','printUseOpen','printFileName','printSheets','printOrientation','printMargins','printFit','printArea','printBreaks','printEmptyP','printRun','printReset','printError','printSummary',
     'fixFile','fixUseOpen','fixFileName','fixXml','fixRels','fixExternal','fixCalc','fixDefaults','fixDiagnose','fixRun','fixSalvage','fixReset','fixError','fixReport','fixDownload','fixTextDownload'].forEach(function (key) {
     var id = 'repair-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
@@ -346,7 +348,7 @@
 
   var toastTimer = null;
   var vnState = { file: null, buffer: null, blob: null, base: '' };
-  var repairState = { bloatFile: null, bloatBlob: null, printFile: null, printBlob: null, fixFile: null, fixBlob: null, textBlob: null, diagnosis: null, salvage: null };
+  var repairState = { bloatFile: null, bloatBlob: null, printFile: null, printBlob: null, fixFile: null, fixBlob: null, textBlob: null, diagnosis: null, salvage: null, errors: [], errorVisible: 0, errorBody: null };
 
   /* ------------------------------ Tiện ích ------------------------------ */
 
@@ -2570,6 +2572,13 @@
     table.appendChild(tbody); container.appendChild(table);
   }
 
+  function repairRenderErrorPage() {
+    var errors=repairState.errors||[], start=repairState.errorVisible||0, end=Math.min(start+300,errors.length);
+    if(start===0){repairDom.errorReport.textContent='';var table=document.createElement('table'),head=document.createElement('thead'),hr=document.createElement('tr');['Sheet','Ô','Loại lỗi','Công thức'].forEach(function(label){var th=document.createElement('th');th.textContent=label;hr.appendChild(th);});head.appendChild(hr);table.appendChild(head);var body=document.createElement('tbody');table.appendChild(body);repairDom.errorReport.appendChild(table);repairState.errorBody=body;}
+    for(var i=start;i<end;i++){var item=errors[i],row=document.createElement('tr');[item.sheet,item.cell,item.type,item.formula].forEach(function(value){var cell=document.createElement('td');cell.textContent=value;row.appendChild(cell);});repairState.errorBody.appendChild(row);}
+    repairState.errorVisible=end;show(repairDom.errorMore,end<errors.length);
+  }
+
   function repairInputFile(file, kind) {
     if (!file) return;
     file.arrayBuffer().then(function (buffer) {
@@ -2598,7 +2607,7 @@
   }
 
   function repairClear(kind) {
-    if (kind === 'bloat') { repairState.bloatFile = null; repairState.bloatBlob = null; }
+    if (kind === 'bloat') { repairState.bloatFile = null; repairState.bloatBlob = null; repairState.errors=[]; repairState.errorVisible=0; repairState.errorBody=null; repairDom.errorReport.textContent=''; show(repairDom.errorCsv,false); show(repairDom.errorMore,false); }
     if (kind === 'print') { repairState.printFile = null; repairState.printBlob = null; repairDom.printSheets.textContent = ''; repairDom.printOrientation.value = ''; repairDom.printMargins.value = ''; repairDom.printFit.checked = false; repairDom.printArea.checked = false; repairDom.printBreaks.checked = false; repairDom.printEmptyP.checked = false; }
     if (kind === 'fix') { repairState.fixFile = null; repairState.fixBlob = null; repairState.textBlob = null; repairState.diagnosis = null; repairState.salvage = null; repairDom.fixXml.checked = true; repairDom.fixRels.checked = false; repairDom.fixExternal.checked = false; repairDom.fixCalc.checked = false; repairDom.fixDefaults.checked = false; show(repairDom.fixRun, false); show(repairDom.fixSalvage, false); show(repairDom.fixDownload, false); show(repairDom.fixTextDownload, false); repairDom.fixReport.textContent = ''; }
     var input = repairDom[kind + 'File']; if (input) input.value = '';
@@ -2620,10 +2629,12 @@
     if (!/^(xlsx|xlsm)$/.test(U.extensionOf(file.name))) { setText(repairDom.bloatError, 'Dọn phình chỉ hỗ trợ .xlsx/.xlsm.'); show(repairDom.bloatError, true); return; }
     try {
       var buffer = await file.arrayBuffer(), before = buffer.byteLength;
-      var result = await Repair.trimExcelBloat(buffer, { removeCalcChain: repairDom.removeCalcchain.checked, removeRefNames: repairDom.removeRefnames.checked, removePrintArea: repairDom.removePrintArea.checked });
+      var result = await Repair.trimExcelBloat(buffer, { removeCalcChain: repairDom.removeCalcchain.checked, removeRefNames: repairDom.removeRefnames.checked, removePrintArea: repairDom.removePrintArea.checked, dedupeStyles: repairDom.dedupeStyles.checked, unhide: repairDom.unhide.checked });
       repairState.bloatBlob = result.blob;
       repairRenderRows(repairDom.bloatReport, ['Sheet', 'Dòng cuối: trước → sau', 'Cột cuối: trước → sau', 'Đã cắt row/cell'], result.report.map(function (r) { return [r.name, r.oldLastRow + ' → ' + r.newLastRow, r.oldLastCol + ' → ' + r.newLastCol, r.rowsRemoved + ' / ' + r.cellsRemoved]; }));
       var p = document.createElement('p'); p.className = 'note'; p.textContent = 'Dung lượng ZIP ước tính: ' + formatBytes(before) + ' → ' + formatBytes(result.blob.size) + '. cellXfs: ' + result.cellXfs + ', fonts: ' + result.fonts + (result.styleWarning ? ' — styles.xml có nhiều cellXfs; không tự sửa bảng kiểu.' : ''); repairDom.bloatReport.appendChild(p);
+      if (result.styleCounts) { var s=result.styleCounts, sp=document.createElement('p'); sp.className='note'; sp.textContent='styles.xml trước → sau: cellXfs '+s.before.cellXfs+' → '+s.after.cellXfs+', fonts '+s.before.fonts+' → '+s.after.fonts+', fills '+s.before.fills+' → '+s.after.fills+', borders '+s.before.borders+' → '+s.after.borders+', numFmts '+s.before.numFmts+' → '+s.after.numFmts+'.'; repairDom.bloatReport.appendChild(sp); }
+      if (result.unhidden) { var u=result.unhidden, up=document.createElement('p'); up.className='note'; up.textContent='Đã hiện '+u.rows+' hàng, '+u.columns+' cột; gỡ '+u.filters+' bộ lọc cột.'; repairDom.bloatReport.appendChild(up); }
       show(repairDom.bloatDownload, true); setText(repairDom.bloatError, ''); show(repairDom.bloatError, false);
     } catch (err) { setText(repairDom.bloatError, err && err.message || 'Không thể dọn file Excel.'); show(repairDom.bloatError, true); }
   }
@@ -2712,6 +2723,13 @@
     repairDom.printUseOpen.addEventListener('click', function () { repairUseOpen('print'); });
     repairDom.fixUseOpen.addEventListener('click', function () { repairUseOpen('fix'); });
     repairDom.bloatAnalyze.addEventListener('click', runBloatRepair); repairDom.bloatReset.addEventListener('click', function () { repairClear('bloat'); });
+    repairDom.scanErrors.addEventListener('click', async function () {
+      if (!repairState.bloatFile) { setText(repairDom.bloatError, 'Chọn file Excel trước.'); show(repairDom.bloatError, true); return; }
+      try { repairState.errors = await Repair.scanExcelErrors(await repairState.bloatFile.arrayBuffer()); repairState.errorVisible=0; repairRenderErrorPage(); show(repairDom.errorCsv,repairState.errors.length>0); if(!repairState.errors.length){var note=document.createElement('p');note.className='note';note.textContent='Không tìm thấy ô lỗi công thức.';repairDom.errorReport.appendChild(note);}
+      } catch(err){setText(repairDom.bloatError,err.message||'Không quét được lỗi.');show(repairDom.bloatError,true);}
+    });
+    repairDom.errorMore.addEventListener('click',function(){repairRenderErrorPage();});
+    repairDom.errorCsv.addEventListener('click',function(){var rows=[['Sheet','Ô','Loại lỗi','Công thức']].concat((repairState.errors||[]).map(function(x){return [x.sheet,x.cell,x.type,x.formula];}));var content='\uFEFF'+rows.map(function(row){return row.map(function(value){var s=String(value||'');return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\r\n');downloadBlob(new Blob([content],{type:'text/csv;charset=utf-8'}),'loi-cong-thuc.csv','csv');});
     repairDom.printRun.addEventListener('click', runPrintRepair); repairDom.printReset.addEventListener('click', function () { repairClear('print'); });
     repairDom.fixDiagnose.addEventListener('click', runFixDiagnosis); repairDom.fixRun.addEventListener('click', runFixRepair); repairDom.fixSalvage.addEventListener('click', runFixSalvage); repairDom.fixReset.addEventListener('click', function () { repairClear('fix'); });
     repairDom.bloatDownload.addEventListener('click', function () { repairDownload(repairState.bloatBlob, repairState.bloatFile, '-don-gon'); });
@@ -2727,7 +2745,7 @@
   function sanitizeUpdateRun() {
     sanitizeDom.run.disabled = !sanitizeState.file || ![
       sanitizeDom.macros, sanitizeDom.links, sanitizeDom.connections, sanitizeDom.markFinal,
-      sanitizeDom.track, sanitizeDom.comments, sanitizeDom.fonts, sanitizeDom.notes
+      sanitizeDom.track, sanitizeDom.comments, sanitizeDom.fonts, sanitizeDom.notes, sanitizeDom.removeExternalContent, sanitizeDom.removeWatermark
     ].some(function (input) { return input.checked; });
   }
 
@@ -2740,12 +2758,15 @@
     var hasComments = found.comments > 0;
     var hasFonts = found.embeddedFonts > 0;
     var hasNotes = found.notesSlides > 0;
-    var anyMacro = hasMacro || hasLinks || hasConnections;
-    var anyWord = hasTrack || hasComments || hasFonts || hasNotes;
+    var hasExternalContent = found.externalTargets.length > 0;
+    var hasWatermark = found.watermarks.length > 0;
+    var anyMacro = hasMacro || hasLinks || hasConnections || hasExternalContent;
+    var anyWord = hasTrack || hasComments || hasFonts || hasNotes || hasWatermark;
     show(sanitizeDom.macroGroup, anyMacro);
     show(sanitizeDom.finalGroup, hasFinal);
     show(sanitizeDom.wordGroup, anyWord);
-    show(sanitizeDom.groups, anyMacro || hasFinal || anyWord);
+    show(sanitizeDom.groups, anyMacro || hasFinal || anyWord || found.digitalSignature);
+    show(sanitizeDom.removeExternalContentOption,hasExternalContent); show(sanitizeDom.removeWatermarkOption,hasWatermark);
     sanitizeSetOption(sanitizeDom.macroOption, sanitizeDom.macros, hasMacro);
     sanitizeSetOption(sanitizeDom.linksOption, sanitizeDom.links, hasLinks);
     sanitizeSetOption(sanitizeDom.connectionsOption, sanitizeDom.connections, hasConnections);
@@ -2788,6 +2809,10 @@
       sanitizeState.extension = ext;
       sanitizeState.found = await Sanitize.inspectSanitizeTargets(buffer);
       sanitizeShowTargets(sanitizeState.found);
+      show(sanitizeDom.signatureWarning, sanitizeState.found.digitalSignature);
+      sanitizeDom.linksList.textContent = '';
+      sanitizeState.found.externalTargets.forEach(function (item) { var p=document.createElement('p'); p.className='breakdown-item'; p.textContent=item.part+' — '+item.target; sanitizeDom.linksList.appendChild(p); });
+      show(sanitizeDom.linksCsv, sanitizeState.found.externalTargets.length > 0); show(sanitizeDom.linksTxt, sanitizeState.found.externalTargets.length > 0);
       setText(sanitizeDom.error, ''); show(sanitizeDom.error, false);
     } catch (err) {
       sanitizeState.file = null;
@@ -2801,14 +2826,15 @@
     setText(sanitizeDom.fileName, 'Chưa chọn file.');
     sanitizeDom.findings.textContent = ''; sanitizeDom.report.textContent = '';
     setText(sanitizeDom.error, ''); setText(sanitizeDom.result, '');
-    show(sanitizeDom.error, false); show(sanitizeDom.result, false); show(sanitizeDom.groups, false); show(sanitizeDom.download, false);
+    show(sanitizeDom.error, false); show(sanitizeDom.result, false); show(sanitizeDom.groups, false); show(sanitizeDom.download, false); show(sanitizeDom.signatureWarning,false); show(sanitizeDom.linksCsv,false); show(sanitizeDom.linksTxt,false); sanitizeDom.linksList.textContent='';
     [sanitizeDom.macroGroup, sanitizeDom.finalGroup, sanitizeDom.wordGroup, sanitizeDom.macroOption, sanitizeDom.linksOption, sanitizeDom.connectionsOption, sanitizeDom.activeWarning, sanitizeDom.trackOption, sanitizeDom.commentsOption, sanitizeDom.fontsOption, sanitizeDom.notesOption, sanitizeDom.extractNotes].forEach(function (el) { show(el, false); });
-    [sanitizeDom.macros,sanitizeDom.links,sanitizeDom.connections,sanitizeDom.markFinal,sanitizeDom.track,sanitizeDom.comments,sanitizeDom.fonts,sanitizeDom.notes].forEach(function (el) { el.checked = false; });
+    [sanitizeDom.macros,sanitizeDom.links,sanitizeDom.connections,sanitizeDom.markFinal,sanitizeDom.track,sanitizeDom.comments,sanitizeDom.fonts,sanitizeDom.notes,sanitizeDom.removeExternalContent,sanitizeDom.removeWatermark].forEach(function (el) { el.checked = false; });
     sanitizeDom.run.disabled = true;
   }
 
   async function sanitizeRun() {
     if (!sanitizeState.file || !sanitizeState.buffer || !Sanitize) return;
+    if (sanitizeState.found && sanitizeState.found.digitalSignature && !window.confirm('File có chứa chữ ký số Office. Chỉnh sửa và xuất lại có thể làm mất hiệu lực chữ ký số gốc. Bạn có muốn tiếp tục xuất không?')) return;
     sanitizeDom.run.disabled = true;
     try {
       var result = await Sanitize.sanitizeOffice(sanitizeState.buffer, {
@@ -2821,13 +2847,14 @@
         removeComments: sanitizeDom.comments.checked,
         removeFonts: sanitizeDom.fonts.checked,
         removeSpeakerNotes: sanitizeDom.notes.checked
+        ,removeExternalContent: sanitizeDom.removeExternalContent.checked, removeWatermarks: sanitizeDom.removeWatermark.checked
       });
       sanitizeState.blob = result.blob;
       sanitizeState.outputExtension = result.extension;
       var base = U.sanitizeBaseName(sanitizeState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
       var outputName = base + '-gui-an-toan.' + result.extension;
       downloadBlob(result.blob, outputName, result.extension);
-      setText(sanitizeDom.result, 'Đã dọn xong: ' + outputName + ' (' + result.changed.length + ' mục).'); show(sanitizeDom.result, true);
+      setText(sanitizeDom.result, (sanitizeState.found.digitalSignature ? 'File có chứa chữ ký số Office — chỉnh sửa và xuất lại có thể làm mất hiệu lực chữ ký số gốc. ' : '') + 'Đã dọn xong: ' + outputName + ' (' + result.changed.length + ' mục).'); show(sanitizeDom.result, true);
       sanitizeDom.report.textContent = '';
       result.changed.concat(result.warnings).forEach(function (line) { var p = document.createElement('p'); p.className = 'breakdown-item'; p.textContent = line; sanitizeDom.report.appendChild(p); });
       show(sanitizeDom.download, true);
@@ -2854,6 +2881,7 @@
       sanitizeLoadFile(new File([state.buffer], state.file.name, { type: state.file.type }));
     });
     [sanitizeDom.macros,sanitizeDom.links,sanitizeDom.connections,sanitizeDom.markFinal,sanitizeDom.track,sanitizeDom.comments,sanitizeDom.fonts,sanitizeDom.notes].forEach(function (el) { el.addEventListener('change', sanitizeUpdateRun); });
+    [sanitizeDom.removeExternalContent,sanitizeDom.removeWatermark].forEach(function (el) { el.addEventListener('change', sanitizeUpdateRun); });
     sanitizeDom.run.addEventListener('click', sanitizeRun);
     sanitizeDom.reset.addEventListener('click', sanitizeReset);
     sanitizeDom.extractNotes.addEventListener('click', sanitizeExtractNotes);
@@ -2862,6 +2890,8 @@
       var ext = sanitizeState.outputExtension || sanitizeState.extension;
       downloadBlob(sanitizeState.blob, U.sanitizeBaseName(sanitizeState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu') + '-gui-an-toan.' + ext, ext);
     });
+    sanitizeDom.linksTxt.addEventListener('click',function(){downloadBlob(new Blob([(sanitizeState.found.externalTargets||[]).map(function(x){return x.part+'\t'+x.target;}).join('\n')],{type:'text/plain;charset=utf-8'}),'lien-ket-ngoai.txt','txt');});
+    sanitizeDom.linksCsv.addEventListener('click',function(){var rows=[['Thành phần','Đích']].concat((sanitizeState.found.externalTargets||[]).map(function(x){return [x.part,x.target];}));var csv='\uFEFF'+rows.map(function(r){return r.map(function(v){var s=String(v);return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\r\n');downloadBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),'lien-ket-ngoai.csv','csv');});
   }
 
   function diffFamily(file) {
@@ -3031,11 +3061,10 @@
     diffDom.exportTxt.addEventListener('click', function () { diffExport('txt'); });
   }
 
-  function mergeSetMode(exportMode) {
-    show(mergeDom.mergeView, !exportMode);
-    show(mergeDom.exportView, exportMode);
-    toggleTabButton(mergeDom.modeBtn, !exportMode);
-    toggleTabButton(mergeDom.exportModeBtn, exportMode);
+  function mergeSetMode(mode) {
+    if (typeof mode === 'boolean') mode = mode ? 1 : 0;
+    show(mergeDom.mergeView, mode === 0); show(mergeDom.exportView, mode === 1); show(mergeDom.extractView, mode === 2);
+    toggleTabButton(mergeDom.modeBtn, mode === 0); toggleTabButton(mergeDom.exportModeBtn, mode === 1); toggleTabButton(mergeDom.extractModeBtn, mode === 2);
   }
 
   function mergeRenderQueue() {
@@ -3144,15 +3173,17 @@
   function mergeReset() {
     if (mergeState.controller) mergeState.controller.abort();
     mergeState.queue = []; mergeState.exportFile = null; mergeState.exportBook = null;
+    mergeState.extractFile=null; mergeState.extractBuffer=null; mergeState.extractBook=null;
     mergeDom.files.value = ''; mergeDom.exportFile.value = ''; mergeDom.exportFileName.textContent = 'Chưa chọn file.'; mergeDom.queue.textContent = ''; mergeDom.sheets.textContent = '';
     mergeDom.headerRow.value = '1'; mergeDom.sheetMode.value = 'first'; mergeDom.sheetName.value = ''; mergeDom.sourceColumn.checked = true; mergeDom.skipEmpty.checked = true; mergeDom.delimiter.value = ','; mergeDom.exportHeaderRow.value = '1';
     [mergeDom.error, mergeDom.warning, mergeDom.result, mergeDom.exportError].forEach(function (node) { setText(node, ''); show(node, false); });
     mergeDom.exportError.classList.remove('alert-ok'); mergeDom.exportError.classList.add('alert-error');
     mergeDom.exportCsv.disabled = true; mergeDom.exportJson.disabled = true; show(mergeDom.progress, false); show(mergeDom.cancel, false);
+    if(mergeDom.extractFile){mergeDom.extractFile.value='';mergeDom.extractFileName.textContent='Chưa chọn file.';mergeDom.extractSheets.textContent='';mergeDom.extractNotes.checked=false;mergeDom.extractFormat.value='md';mergeDom.extractProgress.value=0;show(mergeDom.extractProgress,false);show(mergeDom.extractCancel,false);show(mergeDom.extractError,false);setText(mergeDom.extractError,'');mergeDom.extractRun.disabled=true;mergeDom.extractSheetText.disabled=true;}
   }
 
   function bindMerge() {
-    mergeDom.modeBtn.addEventListener('click', function () { mergeSetMode(false); }); mergeDom.exportModeBtn.addEventListener('click', function () { mergeSetMode(true); });
+    mergeDom.modeBtn.addEventListener('click', function () { mergeSetMode(0); }); mergeDom.exportModeBtn.addEventListener('click', function () { mergeSetMode(1); }); mergeDom.extractModeBtn.addEventListener('click', function () { mergeSetMode(2); });
     mergeDom.sheetMode.addEventListener('change', function () { show(mergeDom.sheetNameWrap, mergeDom.sheetMode.value === 'name'); });
     mergeDom.files.addEventListener('change', function () { Array.prototype.forEach.call(mergeDom.files.files, function (file) { if (!mergeState.queue.some(function (x) { return x.name === file.name && x.size === file.size && x.lastModified === file.lastModified; })) mergeState.queue.push(file); }); mergeDom.files.value = ''; mergeRenderQueue(); });
     mergeDom.run.addEventListener('click', mergeRun); mergeDom.cancel.addEventListener('click', function () { if (mergeState.controller) mergeState.controller.abort(); }); mergeDom.reset.addEventListener('click', mergeReset);
@@ -3166,6 +3197,11 @@
     mergeDom.selectAll.addEventListener('click', function () { mergeDom.sheets.querySelectorAll('input[type="checkbox"]').forEach(function (input) { input.checked = true; }); });
     mergeDom.selectNone.addEventListener('click', function () { mergeDom.sheets.querySelectorAll('input[type="checkbox"]').forEach(function (input) { input.checked = false; }); });
     mergeDom.exportCsv.addEventListener('click', function () { mergeExport('csv'); }); mergeDom.exportJson.addEventListener('click', function () { mergeExport('json'); }); mergeDom.exportReset.addEventListener('click', mergeReset);
+    mergeDom.extractFile.addEventListener('change',async function(){var file=mergeDom.extractFile.files&&mergeDom.extractFile.files[0];mergeState.extractFile=file||null;mergeState.extractBuffer=null;mergeState.extractBook=null;mergeDom.extractSheets.textContent='';mergeDom.extractFileName.textContent=file?file.name:'Chưa chọn file.';mergeDom.extractRun.disabled=!file;mergeDom.extractSheetText.disabled=true;if(!file)return;try{var buf=await file.arrayBuffer();if(U.sniff(new Uint8Array(buf))==='ole2'){var cls=classifyOle2(buf);if(cls.kind==='encrypted'||cls.kind==='legacy'){routeOle2(buf);setTab('unlock');}throw new Error(cls.message);}mergeState.extractBuffer=buf;var ext=U.extensionOf(file.name);if(/^(xlsx|xlsm)$/.test(ext)){mergeState.extractBook=await Merge.readWorkbookData(buf);mergeDom.extractSheetText.disabled=false;mergeState.extractBook.sheets.forEach(function(sheet,i){var label=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='checkbox';input.checked=true;input.dataset.sheetIndex=String(i);span.textContent=sheet.name+' · '+sheet.rowCount+' dòng × '+sheet.columnCount+' cột';label.appendChild(input);label.appendChild(span);mergeDom.extractSheets.appendChild(label);});}else if(!/^(docx|docm|pptx|pptm)$/.test(ext))throw new Error('Chỉ hỗ trợ Excel, Word và PowerPoint OOXML.');}catch(err){setText(mergeDom.extractError,err.message||'Không đọc được file.');show(mergeDom.extractError,true);}});
+    mergeDom.extractSelectAll.addEventListener('click',function(){mergeDom.extractSheets.querySelectorAll('input').forEach(function(x){x.checked=true;});});mergeDom.extractSelectNone.addEventListener('click',function(){mergeDom.extractSheets.querySelectorAll('input').forEach(function(x){x.checked=false;});});
+    mergeDom.extractRun.addEventListener('click',async function(){var file=mergeState.extractFile,ext=file&&U.extensionOf(file.name);if(!file||!mergeState.extractBuffer)return;mergeState.controller=new AbortController();show(mergeDom.extractProgress,true);show(mergeDom.extractCancel,true);mergeDom.extractProgress.value=0;try{var base=U.sanitizeBaseName(file.name.replace(/\.[^.]+$/,''),'tai-lieu');if(/^(xlsx|xlsm)$/.test(ext)){var picks=Array.prototype.filter.call(mergeDom.extractSheets.querySelectorAll('input:checked'),function(){return true;}).map(function(x){return Number(x.dataset.sheetIndex);});if(!picks.length)throw new Error('Chọn ít nhất một sheet.');var result=await Merge.splitExcel(mergeState.extractBuffer,picks,mergeState.controller.signal,function(d,t){mergeDom.extractProgress.value=Math.round(d*100/t);});if(result.length===1)triggerDownload(result[0].blob,U.sanitizeBaseName(result[0].name,'sheet')+'.xlsx');else{var z=new JSZip(),used=Object.create(null);result.forEach(function(x){z.file(mergeUniqueName(x.name,'xlsx',used),x.blob);});triggerDownload(await z.generateAsync({type:'blob'}),base+'-tach-sheet.zip');}}else{var content=await Merge.extractText(mergeState.extractBuffer,ext,{markdown:mergeDom.extractFormat.value==='md',notes:mergeDom.extractNotes.checked});var suffix=mergeDom.extractFormat.value;triggerDownload(new Blob([content],{type:'text/plain;charset=utf-8'}),base+'.'+suffix);} }catch(err){if(err.name!=='AbortError'){setText(mergeDom.extractError,err.message||'Không thể xử lý file.');show(mergeDom.extractError,true);}}finally{mergeState.controller=null;show(mergeDom.extractProgress,false);show(mergeDom.extractCancel,false);}});
+    mergeDom.extractSheetText.addEventListener('click',function(){if(!mergeState.extractBook)return;var ids=Array.prototype.filter.call(mergeDom.extractSheets.querySelectorAll('input:checked'),function(){return true;}).map(function(x){return Number(x.dataset.sheetIndex);});if(!ids.length){setText(mergeDom.extractError,'Chọn ít nhất một sheet.');show(mergeDom.extractError,true);return;}var text=Merge.workbookText(mergeState.extractBook,ids,mergeDom.extractFormat.value==='md'),stem=U.sanitizeBaseName(mergeState.extractFile.name.replace(/\.[^.]+$/,''),'bang-tinh');triggerDownload(new Blob([text],{type:'text/plain;charset=utf-8'}),stem+'.'+mergeDom.extractFormat.value);});
+    mergeDom.extractCancel.addEventListener('click',function(){if(mergeState.controller)mergeState.controller.abort();});mergeDom.extractReset.addEventListener('click',mergeReset);
   }
 
   function bindTabs() {

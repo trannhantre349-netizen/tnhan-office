@@ -108,7 +108,42 @@
     if (options.removeCalcChain !== false) await removeCalcChain(zip);
     if (options.removeRefNames || options.removePrintArea) await removeRefNames(zip, !!options.removePrintArea);
     result.blob = await zip.generateAsync({ type: 'blob', mimeType: XML_MIME }); result.report = result.sheets;
+    if (options.dedupeStyles) { var deduped = await dedupeExcelStyles(result.blob); result.blob = deduped.blob; result.styleCounts = deduped; }
+    if (options.unhide) { var unhidden = await unhideExcelRowsCols(result.blob); result.blob = unhidden.blob; result.unhidden = unhidden; }
     return result;
+  }
+  function block(xml, name) { var re = new RegExp('<(?:\\w+:)?' + name + '\\b[^>]*>([\\s\\S]*?)</(?:\\w+:)?' + name + '\\s*>', 'i'), m = re.exec(xml); return m ? { all: m[0], inner: m[1], start: m.index } : null; }
+  function items(inner, name) { return inner.match(new RegExp('<(?:\\w+:)?' + name + '\\b[^>]*(?:\\/>|>[\\s\\S]*?</(?:\\w+:)?' + name + '\\s*>)', 'gi')) || []; }
+  function canonical(xml) { return xml.replace(/>\s+</g, '><').replace(/\s+/g, ' ').trim(); }
+  function replaceBlock(xml, name, values) { var b = block(xml, name); if (!b) return xml; var count = values.length, replacement = b.all.replace(/^(<[^>]+\bcount\s*=\s*["'])\d+(["'][^>]*>)[\s\S]*?(<\/(?:\w+:)?[^>]+>)$/i, '$1' + count + '$2' + values.join('') + '$3'); return xml.slice(0, b.start) + replacement + xml.slice(b.start + b.all.length); }
+  async function dedupeExcelStyles(source) {
+    var zip = await loadZip(source), path = 'xl/styles.xml', xml = await textOf(zip, path); if (!xml) throw new Error('Không tìm thấy xl/styles.xml.');
+    var before = {}, maps = {}, names = ['numFmts','fonts','fills','borders','cellXfs'];
+    names.forEach(function (name) { var b = block(xml, name); before[name] = b ? items(b.inner, name === 'numFmts' ? 'numFmt' : name === 'fonts' ? 'font' : name === 'fills' ? 'fill' : name === 'borders' ? 'border' : 'xf').length : 0; });
+    function dedupe(name, itemName, keyFn, start) {
+      var b = block(xml, name); if (!b) { maps[name] = {}; return; }
+      var list = items(b.inner, itemName), kept = [], map = {}, seen = Object.create(null);
+      list.forEach(function (item, ix) { var id = name === 'numFmts' ? Number(attr(item,'numFmtId')) : ix, key = keyFn(item, ix); if (ix < start) { map[id] = id; kept.push(item); seen[key] = kept.length - 1; } else if (Object.prototype.hasOwnProperty.call(seen, key)) map[id] = Number(attr(kept[seen[key]],'numFmtId')); else { map[id] = name === 'numFmts' ? id : kept.length; seen[key] = kept.length; kept.push(item); } });
+      xml = replaceBlock(xml, name, kept); maps[name] = map;
+    }
+    dedupe('numFmts','numFmt',function (x, i) { var id = Number(attr(x, 'numFmtId')); return id >= 164 ? attr(x,'formatCode') : 'builtin:' + id + ':' + i; },0);
+    dedupe('fonts','font',canonical,1); dedupe('fills','fill',canonical,2); dedupe('borders','border',canonical,1);
+    ['cellStyleXfs','cellXfs'].forEach(function (name) { var b = block(xml,name); if (!b) return; var mapped = items(b.inner,'xf').map(function (item) { return item.replace(/\b(numFmtId|fontId|fillId|borderId)="(\d+)"/g,function (all,key,id) { var kind={numFmtId:'numFmts',fontId:'fonts',fillId:'fills',borderId:'borders'}[key], map=maps[kind]; return key+'="'+(map && map[id] !== undefined ? map[id] : id)+'"'; }); }); if (name==='cellXfs') { var seen=Object.create(null), out=[], remap={}; mapped.forEach(function(item,ix){var key=canonical(item); if(ix===0||seen[key]===undefined){seen[key]=out.length;remap[ix]=out.length;out.push(item);}else remap[ix]=seen[key];}); maps.cellXfs=remap; mapped=out; } xml=replaceBlock(xml,name,mapped); });
+    var sheetPaths = Object.keys(zip.files).filter(function (n) { return /^xl\/worksheets\/sheet[^/]+\.xml$/i.test(n); }), changed=[];
+    for (var i=0;i<sheetPaths.length;i++) { var sx=await textOf(zip,sheetPaths[i]), next=sx.replace(/<(?:\w+:)?(?:c|row)\b[^>]*>/gi,function(tag){ return tag.replace(/\bs="(\d+)"/g,function(a,id){return 's="'+(maps.cellXfs[id]===undefined?id:maps.cellXfs[id])+'"';}); }).replace(/<(?:\w+:)?col\b[^>]*>/gi,function(tag){return tag.replace(/\bstyle="(\d+)"/g,function(a,id){return 'style="'+(maps.cellXfs[id]===undefined?id:maps.cellXfs[id])+'"';});}); if(!xmlOk(next)) throw new Error('XML sheet không hợp lệ: '+sheetPaths[i]); zip.file(sheetPaths[i],next); changed.push(sheetPaths[i]); }
+    if(!xmlOk(xml)) throw new Error('styles.xml không hợp lệ sau khi gộp.'); zip.file(path,xml);
+    var after={}; names.forEach(function(name){var b=block(xml,name);after[name]=b?items(b.inner,name==='numFmts'?'numFmt':name==='fonts'?'font':name==='fills'?'fill':name==='borders'?'border':'xf').length:0;});
+    return {blob:await zip.generateAsync({type:'blob',mimeType:XML_MIME}),before:before,after:after,stylesXml:xml,sheets:changed};
+  }
+  async function unhideExcelRowsCols(source) {
+    var zip=await loadZip(source), rows=0, cols=0, filters=0, paths=Object.keys(zip.files).filter(function(n){return /^xl\/worksheets\/sheet[^/]+\.xml$/i.test(n);});
+    for(var i=0;i<paths.length;i++){var xml=await textOf(zip,paths[i]);xml=xml.replace(/<(?:\w+:)?row\b[^>]*>/gi,function(tag){if(/\bhidden\s*=\s*(["'])(?:1|true)\1/i.test(tag)){rows++;return tag.replace(/\s+hidden\s*=\s*(["'])(?:1|true)\1/i,'');}return tag;}).replace(/<(?:\w+:)?col\b[^>]*>/gi,function(tag){if(/\bhidden\s*=\s*(["'])(?:1|true)\1/i.test(tag)){cols++;return tag.replace(/\s+hidden\s*=\s*(["'])(?:1|true)\1/i,'');}return tag;}).replace(/<(?:\w+:)?autoFilter\b[^>]*>[\s\S]*?<\/(?:\w+:)?autoFilter\s*>/gi,function(tag){return tag.replace(/<(?:\w+:)?filterColumn\b[^>]*(?:\/>|>[\s\S]*?<\/(?:\w+:)?filterColumn\s*>)/gi,function(){filters++;return '';});});if(!xmlOk(xml))throw new Error('XML sheet không hợp lệ: '+paths[i]);zip.file(paths[i],xml);}
+    return {blob:await zip.generateAsync({type:'blob',mimeType:XML_MIME}),rows:rows,columns:cols,filters:filters};
+  }
+  async function scanExcelErrors(source) {
+    var zip=await loadZip(source), sheets=await worksheetPaths(zip), errors=[], tokens=['#REF!','#DIV/0!','#VALUE!','#NAME?','#N/A','#NUM!','#NULL!'];
+    for(var i=0;i<sheets.length;i++){var xml=await textOf(zip,sheets[i].path), re=/<(?:\w+:)?c\b[^>]*(?:\/>|>[\s\S]*?<\/(?:\w+:)?c\s*>)/gi,m;while((m=re.exec(xml))){var tag=m[0], head=tag.slice(0,tag.indexOf('>')), ref=attr(head,'r'), formula=((/<(?:\w+:)?f\b[^>]*>([\s\S]*?)<\/(?:\w+:)?f\s*>/i.exec(tag)||[])[1]||''), val=((/<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v\s*>/i.exec(tag)||[])[1]||''), kind=attr(head,'t')==='e'?tokens.find(function(t){return val.indexOf(t)>=0;})||'Lỗi ô':tokens.find(function(t){return val.indexOf(t)>=0||formula.indexOf(t)>=0;});if(kind)errors.push({sheet:sheets[i].name,cell:ref,type:kind,formula:decodeEntities(formula)});}}
+    return errors;
   }
   async function removeCalcChain(zip) {
     zip.remove('xl/calcChain.xml');
@@ -286,5 +321,5 @@
     if (hasCore && typeof JSZip !== 'undefined') { var zip = new JSZip(); entries.forEach(function (e) { zip.file(e.name, e.data); }); zipBlob = await zip.generateAsync({ type: 'blob', mimeType: XML_MIME }); }
     return { entries: entries, textEntries: textEntries, text: textEntries.join('\n\n'), zipBlob: zipBlob, recoverablePackage: !!zipBlob };
   }
-  return { analyzeBloat: analyzeBloat, trimExcelBloat: trimExcelBloat, normalizePrint: normalizePrint, diagnoseOffice: diagnoseOffice, repairOffice: repairOffice, salvageCorruptZip: salvageCorruptZip, listSheets: listSheets, xmlOk: xmlOk, colNumber: colNumber, colName: colName };
+  return { analyzeBloat: analyzeBloat, trimExcelBloat: trimExcelBloat, dedupeExcelStyles: dedupeExcelStyles, unhideExcelRowsCols: unhideExcelRowsCols, scanExcelErrors: scanExcelErrors, normalizePrint: normalizePrint, diagnoseOffice: diagnoseOffice, repairOffice: repairOffice, salvageCorruptZip: salvageCorruptZip, listSheets: listSheets, xmlOk: xmlOk, colNumber: colNumber, colName: colName };
 }));

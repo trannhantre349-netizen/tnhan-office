@@ -99,7 +99,7 @@
 
   async function inspectSanitizeTargets(arrayBuffer) {
     var zip = await getZip(arrayBuffer), fileNames = names(zip);
-    var result = { macros: [], activeX: [], ctrlProps: [], externalLinks: 0, connections: 0, queryTables: 0, markAsFinal: false, insertions: 0, deletions: 0, trackRevisions: 0, comments: 0, embeddedFonts: 0, embeddedFontBytes: 0, notesSlides: 0, notesWithText: 0 };
+    var result = { macros: [], activeX: [], ctrlProps: [], externalLinks: 0, externalTargets: [], digitalSignature: false, watermarks: [], connections: 0, queryTables: 0, markAsFinal: false, insertions: 0, deletions: 0, trackRevisions: 0, comments: 0, embeddedFonts: 0, embeddedFontBytes: 0, notesSlides: 0, notesWithText: 0 };
     fileNames.forEach(function (name) {
       if (MACRO_PART.test(name) || /(?:^|\/)vbaProject\.bin$/i.test(name)) result.macros.push(name);
       if (/\/activeX\//i.test('/' + name)) result.activeX.push(name);
@@ -109,9 +109,15 @@
       if (/^xl\/queryTables\//i.test(name)) result.queryTables++;
       if (/^ppt\/fonts\//i.test(name)) { result.embeddedFonts++; result.embeddedFontBytes += zip.files[name]._data && zip.files[name]._data.uncompressedSize || 0; }
       if (/^ppt\/notesSlides\/notesSlide\d+\.xml$/i.test(name)) result.notesSlides++;
+      if (/^_xmlsignatures\//i.test(name)) result.digitalSignature = true;
     });
-    await Promise.all(fileNames.filter(function (n) { return /\.xml$/i.test(n); }).map(async function (name) {
+    await Promise.all(fileNames.filter(function (n) { return /\.(?:xml|rels)$/i.test(n); }).map(async function (name) {
       var xml = await read(zip, name);
+      if (/\.rels$/i.test(name)) {
+        if (/digital-signature\/origin/i.test(xml)) result.digitalSignature = true;
+        xml.replace(/<Relationship\b[^>]*\bTargetMode\s*=\s*(['"])External\1[^>]*>/gi,function(tag){var target=(tag.match(/\bTarget\s*=\s*(['"])(.*?)\1/i)||[])[2]||'';if(/^(?:https?:|file:|mailto:)|^\\\\/i.test(target))result.externalTargets.push({part:name,target:target});return tag;});
+      }
+      if (/^word\/header[^/]*\.xml$/i.test(name) && /PowerPlusWaterMarkObject|WordPictureWatermark/i.test(xml)) result.watermarks.push(name);
       if (/^docProps\/custom\.xml$/i.test(name) && /<property\b[^>]*\bname\s*=\s*(['"])_MarkAsFinal\1/i.test(xml)) result.markAsFinal = true;
       if (/^word\//i.test(name)) {
         result.insertions += count(xml, /<w:ins\b/gi); result.deletions += count(xml, /<w:del\b/gi);
@@ -134,6 +140,16 @@
       var wbXml = await read(zip, 'xl/workbook.xml');
       var extRefs = removeElement(wbXml, 'externalReferences', false);
       if (extRefs.changed) { zip.file('xl/workbook.xml', extRefs.text); changed.push('Đã gỡ khai báo externalReferences'); }
+    }
+    if (opts.removeExternalContent) {
+      var relNames=names(zip).filter(function(n){return /\.rels$/i.test(n);});
+      for(var ei=0;ei<relNames.length;ei++){var ep=relNames[ei],ex=await read(zip,ep),nextEx=ex.replace(/<Relationship\b(?=[^>]*\bTargetMode\s*=\s*(['"])External\1)[^>]*\/?\s*>/gi,'');if(nextEx!==ex){zip.file(ep,nextEx);changed.push('Đã gỡ Relationship ngoài: '+ep);}}
+      var partNames=names(zip).filter(function(n){return /\.xml$/i.test(n);});
+      for(var pi=0;pi<partNames.length;pi++){var pp=partNames[pi],px=await read(zip,pp),po=px;if(/^xl\/worksheets\//i.test(pp))po=po.replace(/<(?:\w+:)?hyperlink\b[^>]*\/?\s*>/gi,'').replace(/<(?:\w+:)?hyperlinks\b[^>]*>\s*<\/(?:\w+:)?hyperlinks\s*>/gi,'');if(/^word\//i.test(pp))po=po.replace(/<w:hyperlink\b[^>]*>/gi,'').replace(/<\/w:hyperlink\s*>/gi,'');if(po!==px){if(parserErrors(po).length)throw new Error('XML lỗi sau khi gỡ liên kết: '+pp);zip.file(pp,po);changed.push('Đã gỡ hyperlink trong nội dung: '+pp);}}
+    }
+    if (opts.removeWatermarks) {
+      var headers=names(zip).filter(function(n){return /^word\/header[^/]*\.xml$/i.test(n);});
+      for(var wi2=0;wi2<headers.length;wi2++){var hp=headers[wi2],hx=await read(zip,hp),ho=hx.replace(/<w:pict\b[\s\S]*?<\/w:pict\s*>/gi,function(tag){return /PowerPlusWaterMarkObject|WordPictureWatermark/i.test(tag)?'':tag;}).replace(/<v:shape\b(?=[^>]*(?:PowerPlusWaterMarkObject|WordPictureWatermark))[^>]*\/>/gi,'').replace(/<v:shape\b[^>]*>[\s\S]*?<\/v:shape\s*>/gi,function(tag){return /PowerPlusWaterMarkObject|WordPictureWatermark/i.test(tag)?'':tag;});if(ho!==hx){if(parserErrors(ho).length)throw new Error('XML lỗi sau khi gỡ watermark: '+hp);zip.file(hp,ho);changed.push('Đã gỡ watermark Word: '+hp);}}
     }
     if (opts.removeConnections) fileNames.forEach(function (n) { if (/^xl\/connections\.xml$/i.test(n) || /^xl\/queryTables\//i.test(n)) remove(n, 'Đã gỡ kết nối/bảng truy vấn'); });
     if (opts.removeMarkAsFinal) {
