@@ -48,6 +48,7 @@
     <button id="tab-repair-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-repair">Sửa lỗi &amp; In ấn</button>
     <button id="tab-sanitize-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-sanitize">Gửi an toàn</button>
     <button id="tab-diff-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-diff">So sánh (Diff)</button>
+    <button id="tab-merge-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-merge">Gộp &amp; Xuất dữ liệu</button>
   </div>
 
   <div id="tab-unlock" class="tab-panel" role="tabpanel" aria-labelledby="tab-unlock-btn">
@@ -630,6 +631,45 @@
       </section>
     </section>
   </div>
+
+  <div id="tab-merge" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-merge-btn">
+    <section class="card" aria-labelledby="merge-title">
+      <h2 id="merge-title" class="card-title">Gộp &amp; Xuất dữ liệu</h2>
+      <p class="note">Đọc và xử lý bảng tính cục bộ trong trình duyệt. Không gửi file ra mạng.</p>
+      <div class="repair-subtabs" role="tablist" aria-label="Chế độ dữ liệu">
+        <button id="merge-mode-btn" class="mode-btn is-active" type="button" role="tab" aria-selected="true">Gộp nhiều Excel</button>
+        <button id="export-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">Xuất CSV / JSON</button>
+      </div>
+      <section id="merge-view" aria-labelledby="merge-title">
+        <label class="btn btn-ghost" for="merge-files">Thêm file Excel</label>
+        <input id="merge-files" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.xls,.doc,.ppt" multiple>
+        <ul id="merge-queue" class="merge-queue"></ul>
+        <div class="merge-options">
+          <label>Dòng tiêu đề <select id="merge-header-row"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
+          <label>Chọn sheet <select id="merge-sheet-mode"><option value="first">Sheet đầu tiên</option><option value="name">Theo tên sheet</option></select></label>
+          <label id="merge-sheet-name-wrap" class="is-hidden">Tên sheet <input id="merge-sheet-name" type="text" maxlength="31"></label>
+        </div>
+        <label class="option-label"><input id="merge-source-column" type="checkbox" checked> Thêm cột Nguồn file</label>
+        <label class="option-label"><input id="merge-skip-empty" type="checkbox" checked> Bỏ dòng trống hoàn toàn</label>
+        <p class="note">File gộp giữ dữ liệu giá trị (không giữ công thức/định dạng màu gốc).</p>
+        <p id="merge-error" class="alert alert-error is-hidden" role="alert"></p>
+        <p id="merge-warning" class="alert alert-warn is-hidden" role="status"></p>
+        <progress id="merge-progress" class="is-hidden" max="100" value="0"></progress>
+        <div class="actions"><button id="merge-run" class="btn btn-primary" type="button">Gộp file</button><button id="merge-cancel" class="btn btn-ghost is-hidden" type="button">Hủy</button><button id="merge-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+        <p id="merge-result" class="alert alert-ok is-hidden" role="status"></p>
+      </section>
+      <section id="export-view" class="is-hidden" aria-labelledby="merge-title">
+        <label class="btn btn-ghost" for="export-file">Chọn một file Excel</label>
+        <input id="export-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.xls,.doc,.ppt">
+        <p id="export-file-name" class="note">Chưa chọn file.</p>
+        <p id="export-error" class="alert alert-error is-hidden" role="alert"></p>
+        <div id="export-sheets" class="merge-sheets"></div>
+        <div class="actions"><button id="export-select-all" class="btn btn-ghost" type="button">Chọn tất cả</button><button id="export-select-none" class="btn btn-ghost" type="button">Bỏ chọn</button></div>
+        <div class="merge-options"><label>Dấu phân tách CSV <select id="export-delimiter"><option value=",">Dấu phẩy (,)</option><option value=";">Chấm phẩy (;)</option></select></label><label>Dòng làm key JSON <select id="export-header-row"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label></div>
+        <div class="actions"><button id="export-csv" class="btn btn-primary" type="button" disabled>Xuất CSV</button><button id="export-json" class="btn btn-primary" type="button" disabled>Xuất JSON</button><button id="export-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+      </section>
+    </section>
+  </div>
 </main>
 
 <footer class="site-footer">
@@ -651,6 +691,7 @@
 <script src="./js/office-repair.js"></script>
 <script src="./js/office-sanitize.js"></script>
 <script src="./js/office-diff.js"></script>
+<script src="./js/office-merge.js"></script>
 <script src="./js/vn-encoding.js"></script>
 <script src="./js/app.js"></script>
 </body>

@@ -1122,6 +1122,15 @@ body {
 .diff-row-changed td:first-child { border-left: 3px solid var(--focus); }
 .diff-table mark { color: var(--text); background: var(--focus); border-radius: 2px; }
 
+.merge-options { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+.merge-options label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.merge-queue { display: grid; gap: 7px; padding: 0; list-style: none; }
+.merge-queue li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.merge-queue li span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.merge-sheets { display: grid; gap: 7px; margin: 12px 0; }
+.merge-sheets label { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
+#merge-progress { width: 100%; margin: 8px 0; }
+
 @media (max-width: 650px) {
   .diff-files { grid-template-columns: minmax(0, 1fr); }
 }
