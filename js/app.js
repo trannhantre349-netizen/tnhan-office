@@ -209,11 +209,11 @@
   };
 
   var sanitizeDom = {};
-  ['file','useOpen','fileName','error','findings','groups','macroGroup','macroOption','macros','linksOption','links','connectionsOption','connections','activeWarning','finalGroup','markFinal','wordGroup','trackOption','track','commentsOption','comments','fontsOption','fonts','notesOption','notes','extractNotes','run','reset','result','report','download','signatureWarning','linksCsv','linksTxt','linksList','removeExternalContent','removeExternalContentOption','removeWatermark','removeWatermarkOption'].forEach(function (key) {
+  ['file','useOpen','fileName','error','findings','groups','macroGroup','macroOption','macros','linksOption','links','connectionsOption','connections','activeWarning','finalGroup','markFinal','wordGroup','trackOption','track','commentsOption','comments','fontsOption','fonts','notesOption','notes','extractNotes','run','reset','result','report','download','signatureWarning','linksCsv','linksTxt','linksList','removeExternalContent','removeExternalContentOption','removeWatermark','removeWatermarkOption','pptGroup','pptFindings','removeHiddenSlides','removeUnusedLayouts','pptRun','piiGroup','piiScan','piiSummary','piiTypes','piiTypeEmail','piiTypePhone','piiTypeCccd','piiTypeIp','piiTypeCmnd9','piiTypeMst','piiMode','piiModePartial','piiModeFull','piiTableWrap','piiTbody','piiPager','piiPrev','piiNext','piiPageInfo','piiActions','piiCsv','piiRedact','watermarkGroup','wmPreset','wmText','wmCustom','wmColor','wmAngle','wmOpacity','wmRun'].forEach(function (key) {
     var id = 'sanitize-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
     sanitizeDom[key] = document.getElementById(id);
   });
-  var sanitizeState = { file: null, buffer: null, found: null, blob: null, notesBlob: null, extension: '', outputExtension: '' };
+  var sanitizeState = { file: null, buffer: null, found: null, blob: null, notesBlob: null, extension: '', outputExtension: '', pii: null };
   var diffDom = {};
   ['beforeFile','beforeDrop','beforeName','afterFile','afterDrop','afterName','error','compareFormulas','run','reset','results','summary','note','filter','exportCsv','exportTxt','tableWrap','more'].forEach(function (key) {
     var id = 'diff-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
@@ -2800,6 +2800,16 @@
     ];
     sanitizeDom.findings.textContent = '';
     lines.forEach(function (line) { var p = document.createElement('p'); p.className = 'breakdown-item'; p.textContent = line; sanitizeDom.findings.appendChild(p); });
+    var ext = sanitizeState.extension || '';
+    var isWord = ext === 'docx' || ext === 'docm';
+    var isPpt = ext === 'pptx' || ext === 'pptm';
+    show(sanitizeDom.watermarkGroup, isWord);
+    show(sanitizeDom.piiGroup, true);
+    show(sanitizeDom.pptGroup, isPpt);
+    if (isPpt) {
+      setText(sanitizeDom.pptFindings, 'Tổng slide: ' + (found.totalSlides || 0) + ' — Slide ẩn: ' + (found.hiddenSlides || 0) + ' — Layout: ' + (found.totalLayouts || 0) + ' — Layout thừa: ' + (found.unusedLayouts || 0));
+    }
+    sanitizePptUpdate();
     sanitizeUpdateRun();
   }
 
@@ -2833,14 +2843,22 @@
   }
 
   function sanitizeReset() {
-    sanitizeState = { file: null, buffer: null, found: null, blob: null, notesBlob: null, extension: '', outputExtension: '' };
+    sanitizeState = { file: null, buffer: null, found: null, blob: null, notesBlob: null, extension: '', outputExtension: '', pii: null };
     sanitizeDom.file.value = '';
     setText(sanitizeDom.fileName, 'Chưa chọn file.');
     sanitizeDom.findings.textContent = ''; sanitizeDom.report.textContent = '';
     setText(sanitizeDom.error, ''); setText(sanitizeDom.result, '');
     show(sanitizeDom.error, false); show(sanitizeDom.result, false); show(sanitizeDom.groups, false); show(sanitizeDom.download, false); show(sanitizeDom.signatureWarning,false); show(sanitizeDom.linksCsv,false); show(sanitizeDom.linksTxt,false); sanitizeDom.linksList.textContent='';
-    [sanitizeDom.macroGroup, sanitizeDom.finalGroup, sanitizeDom.wordGroup, sanitizeDom.macroOption, sanitizeDom.linksOption, sanitizeDom.connectionsOption, sanitizeDom.activeWarning, sanitizeDom.trackOption, sanitizeDom.commentsOption, sanitizeDom.fontsOption, sanitizeDom.notesOption, sanitizeDom.extractNotes].forEach(function (el) { show(el, false); });
-    [sanitizeDom.macros,sanitizeDom.links,sanitizeDom.connections,sanitizeDom.markFinal,sanitizeDom.track,sanitizeDom.comments,sanitizeDom.fonts,sanitizeDom.notes,sanitizeDom.removeExternalContent,sanitizeDom.removeWatermark].forEach(function (el) { el.checked = false; });
+    [sanitizeDom.macroGroup, sanitizeDom.finalGroup, sanitizeDom.wordGroup, sanitizeDom.pptGroup, sanitizeDom.piiGroup, sanitizeDom.watermarkGroup, sanitizeDom.macroOption, sanitizeDom.linksOption, sanitizeDom.connectionsOption, sanitizeDom.activeWarning, sanitizeDom.trackOption, sanitizeDom.commentsOption, sanitizeDom.fontsOption, sanitizeDom.notesOption, sanitizeDom.extractNotes].forEach(function (el) { show(el, false); });
+    [sanitizeDom.macros,sanitizeDom.links,sanitizeDom.connections,sanitizeDom.markFinal,sanitizeDom.track,sanitizeDom.comments,sanitizeDom.fonts,sanitizeDom.notes,sanitizeDom.removeExternalContent,sanitizeDom.removeWatermark,sanitizeDom.removeHiddenSlides,sanitizeDom.removeUnusedLayouts].forEach(function (el) { el.checked = false; });
+    [sanitizeDom.piiScan, sanitizeDom.piiSummary, sanitizeDom.piiTypes, sanitizeDom.piiMode, sanitizeDom.piiTableWrap, sanitizeDom.piiPager, sanitizeDom.piiActions].forEach(function (el) { show(el, false); });
+    [sanitizeDom.piiTypeEmail,sanitizeDom.piiTypePhone,sanitizeDom.piiTypeCccd,sanitizeDom.piiTypeIp].forEach(function (el) { el.checked = true; });
+    [sanitizeDom.piiTypeCmnd9,sanitizeDom.piiTypeMst].forEach(function (el) { el.checked = false; });
+    sanitizeDom.piiModePartial.checked = true; sanitizeDom.piiModeFull.checked = false;
+    sanitizeDom.piiTbody.textContent = ''; setText(sanitizeDom.piiPageInfo, '');
+    sanitizeDom.wmPreset.value = 'preset';
+    show(sanitizeDom.wmCustom, false); show(sanitizeDom.wmText, true);
+    sanitizeDom.pptRun.disabled = true;
     sanitizeDom.run.disabled = true;
   }
 
@@ -2886,6 +2904,116 @@
     } catch (err) { setText(sanitizeDom.error, err && err.message || 'Không thể trích Speaker Notes.'); show(sanitizeDom.error, true); }
   }
 
+  var PII_PAGE_SIZE = 200;
+  function sanitizePiiSelectedTypes() {
+    return {
+      email: sanitizeDom.piiTypeEmail.checked,
+      phone: sanitizeDom.piiTypePhone.checked,
+      cccd: sanitizeDom.piiTypeCccd.checked,
+      ip: sanitizeDom.piiTypeIp.checked,
+      cmnd9: sanitizeDom.piiTypeCmnd9.checked,
+      mst: sanitizeDom.piiTypeMst.checked
+    };
+  }
+  function sanitizePiiMode() { return sanitizeDom.piiModeFull.checked ? 'full' : 'partial'; }
+  function sanitizePiiRender() {
+    var pii = sanitizeState.pii;
+    if (!pii) return;
+    var pages = Math.max(1, Math.ceil(pii.items.length / PII_PAGE_SIZE));
+    if (pii.page >= pages) pii.page = pages - 1;
+    sanitizeDom.piiTbody.textContent = '';
+    var start = pii.page * PII_PAGE_SIZE;
+    pii.items.slice(start, start + PII_PAGE_SIZE).forEach(function (item) {
+      var tr = document.createElement('tr');
+      [item.label, sanitizePiiMode() === 'full' ? item.previewFull : item.previewPartial, item.location].forEach(function (text) {
+        var td = document.createElement('td'); td.textContent = text; tr.appendChild(td);
+      });
+      sanitizeDom.piiTbody.appendChild(tr);
+    });
+    setText(sanitizeDom.piiPageInfo, 'Trang ' + (pii.page + 1) + '/' + pages + ' — ' + pii.items.length + ' mục');
+    sanitizeDom.piiPrev.disabled = pii.page <= 0;
+    sanitizeDom.piiNext.disabled = pii.page >= pages - 1;
+  }
+  async function sanitizePiiScan() {
+    if (!sanitizeState.buffer || !Sanitize) return;
+    var types = sanitizePiiSelectedTypes();
+    if (!Object.keys(types).some(function (k) { return types[k]; })) { setText(sanitizeDom.error, 'Hãy chọn ít nhất một nhóm dữ liệu cần quét.'); show(sanitizeDom.error, true); return; }
+    try {
+      var result = await Sanitize.scanPii(sanitizeState.buffer, { types: types });
+      sanitizeState.pii = { items: result.items, page: 0 };
+      var parts = ['Email: ' + result.counts.email, 'SĐT: ' + result.counts.phone, 'CCCD: ' + result.counts.cccd, 'CMND 9 số: ' + result.counts.cmnd9, 'MST: ' + result.counts.mst, 'IP nội bộ: ' + result.counts.ip];
+      setText(sanitizeDom.piiSummary, 'Tìm thấy ' + result.total + ' mục — ' + parts.join(' · '));
+      show(sanitizeDom.piiSummary, true);
+      show(sanitizeDom.piiTypes, true); show(sanitizeDom.piiMode, true);
+      show(sanitizeDom.piiTableWrap, result.total > 0); show(sanitizeDom.piiPager, result.total > PII_PAGE_SIZE);
+      show(sanitizeDom.piiActions, result.total > 0);
+      sanitizePiiRender();
+      setText(sanitizeDom.error, ''); show(sanitizeDom.error, false);
+    } catch (err) { setText(sanitizeDom.error, err && err.message || 'Không thể quét PII.'); show(sanitizeDom.error, true); }
+  }
+  function sanitizePiiExportCsv() {
+    var pii = sanitizeState.pii;
+    if (!pii || !pii.items.length) return;
+    function cell(v) { var s = String(v === undefined ? '' : v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+    var rows = [['ID', 'Loại', 'Xem trước (che một phần)', 'Xem trước (ẩn toàn bộ)', 'Vị trí']];
+    pii.items.forEach(function (item) { rows.push([item.id, item.label, item.previewPartial, item.previewFull, item.location]); });
+    var csv = '\uFEFF' + rows.map(function (r) { return r.map(cell).join(','); }).join('\r\n');
+    var base = U.sanitizeBaseName(sanitizeState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), base + '-bao-cao-pii.csv', 'csv');
+  }
+  async function sanitizePiiRedact() {
+    if (!sanitizeState.file || !sanitizeState.buffer || !Sanitize || !sanitizeState.pii) return;
+    if (sanitizeState.found && sanitizeState.found.digitalSignature && !window.confirm('File có chứa chữ ký số Office. Chỉnh sửa và xuất lại có thể làm mất hiệu lực chữ ký số gốc. Bạn có muốn tiếp tục xuất không?')) return;
+    var types = sanitizePiiSelectedTypes();
+    if (!Object.keys(types).some(function (k) { return types[k]; })) { setText(sanitizeDom.error, 'Hãy chọn ít nhất một nhóm dữ liệu cần ẩn danh.'); show(sanitizeDom.error, true); return; }
+    try {
+      var result = await Sanitize.redactPii(sanitizeState.buffer, { types: types, mode: sanitizePiiMode() });
+      var base = U.sanitizeBaseName(sanitizeState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+      var outputName = base + '-da-an-danh.' + sanitizeState.extension;
+      downloadBlob(result.blob, outputName, sanitizeState.extension);
+      setText(sanitizeDom.result, 'Đã ẩn danh ' + result.changed.length + ' thành phần: ' + outputName); show(sanitizeDom.result, true);
+    } catch (err) { setText(sanitizeDom.error, err && err.message || 'Không thể ẩn danh file.'); show(sanitizeDom.error, true); }
+  }
+  function sanitizePptUpdate() {
+    var found = sanitizeState.found || {};
+    sanitizeDom.pptRun.disabled = !sanitizeState.file || !((sanitizeDom.removeHiddenSlides.checked && (found.hiddenSlides || 0) > 0) || (sanitizeDom.removeUnusedLayouts.checked && (found.unusedLayouts || 0) > 0));
+  }
+  async function sanitizePptRun() {
+    if (!sanitizeState.file || !sanitizeState.buffer || !Sanitize) return;
+    if (sanitizeState.found && sanitizeState.found.digitalSignature && !window.confirm('File có chứa chữ ký số Office. Chỉnh sửa và xuất lại có thể làm mất hiệu lực chữ ký số gốc. Bạn có muốn tiếp tục xuất không?')) return;
+    try {
+      var result = await Sanitize.cleanPptxSlides(sanitizeState.buffer, {
+        sourceExtension: sanitizeState.extension,
+        removeHiddenSlides: sanitizeDom.removeHiddenSlides.checked,
+        removeUnusedLayouts: sanitizeDom.removeUnusedLayouts.checked
+      });
+      var base = U.sanitizeBaseName(sanitizeState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+      var outputName = base + '-gui-an-toan.' + result.extension;
+      downloadBlob(result.blob, outputName, result.extension);
+      setText(sanitizeDom.result, 'Đã dọn slide/layout: ' + outputName + ' (' + result.changed.length + ' mục).'); show(sanitizeDom.result, true);
+      sanitizeDom.report.textContent = '';
+      result.changed.forEach(function (line) { var p = document.createElement('p'); p.className = 'breakdown-item'; p.textContent = line; sanitizeDom.report.appendChild(p); });
+    } catch (err) { setText(sanitizeDom.error, err && err.message || 'Không thể dọn slide/layout.'); show(sanitizeDom.error, true); }
+  }
+  async function sanitizeWatermarkRun() {
+    if (!sanitizeState.file || !sanitizeState.buffer || !Sanitize) return;
+    if (sanitizeState.found && sanitizeState.found.digitalSignature && !window.confirm('File có chứa chữ ký số Office. Chỉnh sửa và xuất lại có thể làm mất hiệu lực chữ ký số gốc. Bạn có muốn tiếp tục xuất không?')) return;
+    var text = sanitizeDom.wmPreset.value === 'custom' ? sanitizeDom.wmCustom.value : sanitizeDom.wmText.value;
+    try {
+      var result = await Sanitize.addWordWatermark(sanitizeState.buffer, {
+        sourceExtension: sanitizeState.extension,
+        text: text,
+        color: sanitizeDom.wmColor.value,
+        angle: sanitizeDom.wmAngle.value,
+        opacity: sanitizeDom.wmOpacity.value
+      });
+      var base = U.sanitizeBaseName(sanitizeState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+      var outputName = base + '-watermark.' + result.extension;
+      downloadBlob(result.blob, outputName, result.extension);
+      setText(sanitizeDom.result, 'Đã đóng dấu watermark: ' + outputName); show(sanitizeDom.result, true);
+    } catch (err) { setText(sanitizeDom.error, err && err.message || 'Không thể đóng dấu watermark.'); show(sanitizeDom.error, true); }
+  }
+
   function bindSanitize() {
     sanitizeDom.file.addEventListener('change', function () { if (sanitizeDom.file.files && sanitizeDom.file.files[0]) sanitizeLoadFile(sanitizeDom.file.files[0]); });
     sanitizeDom.useOpen.addEventListener('click', function () {
@@ -2894,6 +3022,17 @@
     });
     [sanitizeDom.macros,sanitizeDom.links,sanitizeDom.connections,sanitizeDom.markFinal,sanitizeDom.track,sanitizeDom.comments,sanitizeDom.fonts,sanitizeDom.notes].forEach(function (el) { el.addEventListener('change', sanitizeUpdateRun); });
     [sanitizeDom.removeExternalContent,sanitizeDom.removeWatermark].forEach(function (el) { el.addEventListener('change', sanitizeUpdateRun); });
+    [sanitizeDom.removeHiddenSlides,sanitizeDom.removeUnusedLayouts].forEach(function (el) { el.addEventListener('change', sanitizePptUpdate); });
+    sanitizeDom.pptRun.addEventListener('click', sanitizePptRun);
+    sanitizeDom.piiScan.addEventListener('click', sanitizePiiScan);
+    [sanitizeDom.piiTypeEmail,sanitizeDom.piiTypePhone,sanitizeDom.piiTypeCccd,sanitizeDom.piiTypeIp,sanitizeDom.piiTypeCmnd9,sanitizeDom.piiTypeMst].forEach(function (el) { el.addEventListener('change', function () { if (sanitizeState.pii && sanitizeState.pii.items.length) sanitizePiiScan(); }); });
+    [sanitizeDom.piiModePartial,sanitizeDom.piiModeFull].forEach(function (el) { el.addEventListener('change', sanitizePiiRender); });
+    sanitizeDom.piiPrev.addEventListener('click', function () { if (sanitizeState.pii) { sanitizeState.pii.page--; sanitizePiiRender(); } });
+    sanitizeDom.piiNext.addEventListener('click', function () { if (sanitizeState.pii) { sanitizeState.pii.page++; sanitizePiiRender(); } });
+    sanitizeDom.piiCsv.addEventListener('click', sanitizePiiExportCsv);
+    sanitizeDom.piiRedact.addEventListener('click', sanitizePiiRedact);
+    sanitizeDom.wmPreset.addEventListener('change', function () { var custom = sanitizeDom.wmPreset.value === 'custom'; show(sanitizeDom.wmCustom, custom); show(sanitizeDom.wmText, !custom); });
+    sanitizeDom.wmRun.addEventListener('click', sanitizeWatermarkRun);
     sanitizeDom.run.addEventListener('click', sanitizeRun);
     sanitizeDom.reset.addEventListener('click', sanitizeReset);
     sanitizeDom.extractNotes.addEventListener('click', sanitizeExtractNotes);

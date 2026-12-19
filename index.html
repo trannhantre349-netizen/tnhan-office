@@ -605,6 +605,45 @@
           <label id="sanitize-notes-option" class="option-label is-hidden"><input id="sanitize-notes" type="checkbox"> Xóa Speaker Notes</label>
           <button id="sanitize-extract-notes" class="btn btn-ghost is-hidden" type="button">Trích Speaker Notes (.txt)</button>
         </section>
+        <section id="sanitize-ppt-group" class="sanitize-group is-hidden"><h3 class="sub-title">Dọn slide ẩn &amp; layout thừa (PowerPoint)</h3>
+          <p id="sanitize-ppt-findings" class="note"></p>
+          <label class="option-label"><input id="sanitize-remove-hidden-slides" type="checkbox"> Xóa slide ẩn (show="0")</label>
+          <label class="option-label"><input id="sanitize-remove-unused-layouts" type="checkbox"> Xóa layout slide không còn được dùng</label>
+          <button id="sanitize-ppt-run" class="btn btn-ghost" type="button" disabled>Dọn slide/layout và tải file</button>
+        </section>
+        <section id="sanitize-pii-group" class="sanitize-group is-hidden"><h3 class="sub-title">Quét &amp; ẩn danh dữ liệu nhạy cảm (PII)</h3>
+          <p class="note">Quét và ẩn danh Email, SĐT Việt Nam, CCCD, CMND 9 số, mã số thuế và IP nội bộ trong Excel, Word, PowerPoint. Sửa sharedStrings sẽ áp dụng cho mọi ô dùng chung chuỗi đó.</p>
+          <div class="actions"><button id="sanitize-pii-scan" class="btn btn-ghost" type="button">Quét PII trong file</button></div>
+          <p id="sanitize-pii-summary" class="note is-hidden"></p>
+          <div id="sanitize-pii-types" class="is-hidden">
+            <label class="option-label"><input id="sanitize-pii-type-email" type="checkbox" checked> Email</label>
+            <label class="option-label"><input id="sanitize-pii-type-phone" type="checkbox" checked> SĐT Việt Nam</label>
+            <label class="option-label"><input id="sanitize-pii-type-cccd" type="checkbox" checked> CCCD 12 số</label>
+            <label class="option-label"><input id="sanitize-pii-type-ip" type="checkbox" checked> IP nội bộ</label>
+            <label class="option-label"><input id="sanitize-pii-type-cmnd9" type="checkbox"> CMND 9 số (tắt mặc định — dễ trùng mã đơn/số tiền)</label>
+            <label class="option-label"><input id="sanitize-pii-type-mst" type="checkbox"> Mã số thuế (tắt mặc định — dễ trùng SĐT/mã đơn)</label>
+          </div>
+          <div id="sanitize-pii-mode" class="is-hidden">
+            <label class="option-label"><input type="radio" name="sanitize-pii-mode" id="sanitize-pii-mode-partial" value="partial" checked> Che một phần (vd 090***4567)</label>
+            <label class="option-label"><input type="radio" name="sanitize-pii-mode" id="sanitize-pii-mode-full" value="full"> Ẩn toàn bộ (vd [ĐÃ ẨN SDT])</label>
+          </div>
+          <div id="sanitize-pii-table-wrap" class="diff-table-wrap is-hidden"><table class="diff-table" id="sanitize-pii-table"><thead><tr><th>Loại</th><th>Bản xem trước đã che</th><th>Vị trí</th></tr></thead><tbody id="sanitize-pii-tbody"></tbody></table></div>
+          <div id="sanitize-pii-pager" class="actions is-hidden"><button id="sanitize-pii-prev" class="btn btn-ghost" type="button">Trang trước</button><span id="sanitize-pii-page-info" class="note"></span><button id="sanitize-pii-next" class="btn btn-ghost" type="button">Trang sau</button></div>
+          <div id="sanitize-pii-actions" class="actions is-hidden"><button id="sanitize-pii-csv" class="btn btn-ghost" type="button">Xuất báo cáo CSV</button><button id="sanitize-pii-redact" class="btn btn-primary" type="button">Ẩn danh và tải file</button></div>
+        </section>
+        <section id="sanitize-watermark-group" class="sanitize-group is-hidden"><h3 class="sub-title">Đóng dấu Watermark chữ mờ (Word)</h3>
+          <div class="merge-options">
+            <label>Chữ mờ
+              <select id="sanitize-wm-preset" class="output-name-input"><option value="preset">Mẫu sẵn</option><option value="custom">Tự nhập</option></select>
+              <select id="sanitize-wm-text" class="output-name-input"><option>BẢN NHÁP</option><option>NỘI BỘ</option><option>BẢO MẬT</option><option>XEM TRƯỚC</option></select>
+              <input id="sanitize-wm-custom" class="output-name-input is-hidden" type="text" maxlength="60" placeholder="Tối đa 60 ký tự">
+            </label>
+            <label>Màu <select id="sanitize-wm-color" class="output-name-input"><option value="#C0C0C0">Xám</option><option value="#E6A0A0">Đỏ nhạt</option><option value="#A8C8E8">Xanh nhạt</option></select></label>
+            <label>Góc <select id="sanitize-wm-angle" class="output-name-input"><option value="-45">Chéo -45°</option><option value="0">Ngang 0°</option></select></label>
+            <label>Độ mờ <select id="sanitize-wm-opacity" class="output-name-input"><option value="0.3">Nhạt (0.3)</option><option value="0.45">Vừa (0.45)</option><option value="0.6">Đậm (0.6)</option></select></label>
+          </div>
+          <button id="sanitize-wm-run" class="btn btn-ghost" type="button">Đóng dấu Watermark và tải file</button>
+        </section>
       </div>
       <div class="actions"><button id="sanitize-run" class="btn btn-primary" type="button" disabled>Dọn mục đã chọn và tải file</button><button id="sanitize-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
       <p id="sanitize-result" class="alert alert-ok is-hidden" role="status"></p>
