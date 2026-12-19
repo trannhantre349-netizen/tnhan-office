@@ -145,6 +145,21 @@
     for(var i=0;i<sheets.length;i++){var xml=await textOf(zip,sheets[i].path), re=/<(?:\w+:)?c\b[^>]*(?:\/>|>[\s\S]*?<\/(?:\w+:)?c\s*>)/gi,m;while((m=re.exec(xml))){var tag=m[0], head=tag.slice(0,tag.indexOf('>')), ref=attr(head,'r'), formula=((/<(?:\w+:)?f\b[^>]*>([\s\S]*?)<\/(?:\w+:)?f\s*>/i.exec(tag)||[])[1]||''), val=((/<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v\s*>/i.exec(tag)||[])[1]||''), kind=attr(head,'t')==='e'?tokens.find(function(t){return val.indexOf(t)>=0;})||'Lỗi ô':tokens.find(function(t){return val.indexOf(t)>=0||formula.indexOf(t)>=0;});if(kind)errors.push({sheet:sheets[i].name,cell:ref,type:kind,formula:decodeEntities(formula)});}}
     return errors;
   }
+  async function cleanExcelRules(source, options) {
+    options=options||{};var zip=await loadZip(source),paths=await worksheetPaths(zip),report=[];
+    for(var i=0;i<paths.length;i++){var xml=await textOf(zip,paths[i].path),cfRemoved=0,dvRemoved=0;
+      if(options.cleanConditionalFormatting||options.deleteAllConditionalFormatting){xml=xml.replace(/<(?:\w+:)?conditionalFormatting\b[^>]*>[\s\S]*?<\/(?:\w+:)?conditionalFormatting\s*>/gi,function(tag){if(options.deleteAllConditionalFormatting||/#REF!/i.test(tag)){cfRemoved++;return '';}return tag;});if(!options.deleteAllConditionalFormatting){var seen=Object.create(null);xml=xml.replace(/<(?:\w+:)?conditionalFormatting\b[^>]*>[\s\S]*?<\/(?:\w+:)?conditionalFormatting\s*>/gi,function(tag){var key=canonical(tag);if(seen[key]){cfRemoved++;return '';}seen[key]=true;return tag;});}}
+      if(options.cleanDataValidation)xml=xml.replace(/<(?:\w+:)?dataValidations\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?dataValidations\s*>/gi,function(all,attrs,inner){var rules=inner.match(/<(?:\w+:)?dataValidation\b[^>]*(?:\/>|>[\s\S]*?<\/(?:\w+:)?dataValidation\s*>)/gi)||[],keep=[],seen=Object.create(null);rules.forEach(function(rule){if(/#REF!/i.test(rule)){dvRemoved++;return;}var key=canonical(rule);if(seen[key]){dvRemoved++;return;}seen[key]=true;keep.push(rule);});if(!keep.length)return '';var tag=all.slice(0,all.indexOf('>')).replace(/\bcount\s*=\s*(["'])\d+\1/i,'count="'+keep.length+'"');if(!/\bcount\s*=/.test(tag))tag=tag.replace(/>$/,' count="'+keep.length+'">');return tag+keep.join('')+'</dataValidations>';});
+      if(!xmlOk(xml))throw new Error('XML sheet không hợp lệ: '+paths[i].path);zip.file(paths[i].path,xml);report.push({sheet:paths[i].name,conditionalFormatting:cfRemoved,dataValidation:dvRemoved});
+    }return {blob:await zip.generateAsync({type:'blob',mimeType:XML_MIME}),report:report};
+  }
+  async function freezeExcelValues(source, options) {
+    options=options||{};var zip=await loadZip(source),paths=await worksheetPaths(zip),frozen=0,skipped=[],skippedNoCache=[],sharedGroups=Object.create(null),sheetData=[];
+    for(var i=0;i<paths.length;i++){var xml=await textOf(zip,paths[i].path),cells=[],re=/<(?:\w+:)?c\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?c\s*>/gi,m;while((m=re.exec(xml))){var f=/<(?:\w+:)?f\b([^>]*)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?f\s*>)/i.exec(m[2]);if(!f)continue;var ref=attr(m[1],'r')||'?',si=attr(f[1],'si'),shared=attr(f[1],'t')==='shared';cells.push({start:m.index,end:re.lastIndex,all:m[0],head:m[1],body:m[2],formula:f,ref:ref,si:si,shared:shared,cache:/<(?:\w+:)?v\b[^>]*>[\s\S]*?<\/(?:\w+:)?v\s*>/i.test(m[2]),error:attr(m[1],'t')==='e'});if(shared&&si!==null)(sharedGroups[paths[i].path+':'+si]||(sharedGroups[paths[i].path+':'+si]=[])).push(cells[cells.length-1]);}sheetData.push({path:paths[i].path,name:paths[i].name,xml:xml,cells:cells});}
+    Object.keys(sharedGroups).forEach(function(k){var group=sharedGroups[k];if(group.some(function(c){return !c.cache;}))group.forEach(function(c){c.groupMissing=true;});});
+    sheetData.forEach(function(s){for(var j=s.cells.length-1;j>=0;j--){var c=s.cells[j],label=s.name+'!'+c.ref;if(c.groupMissing){if(!skippedNoCache.some(function(x){return x===label;}))skippedNoCache.push(label);continue;}if(!c.cache||c.error&&!options.freezeErrors){skipped.push(label);continue;}s.xml=s.xml.slice(0,c.start)+s.xml.slice(c.start,c.end).replace(c.formula[0],'')+s.xml.slice(c.end);frozen++;}if(!xmlOk(s.xml))throw new Error('XML sheet không hợp lệ: '+s.path);zip.file(s.path,s.xml);});
+    if(frozen)await removeCalcChain(zip);return {blob:await zip.generateAsync({type:'blob',mimeType:XML_MIME}),frozen:frozen,skipped:skipped,skippedNoCache:skippedNoCache};
+  }
   async function removeCalcChain(zip) {
     zip.remove('xl/calcChain.xml');
     var types = await textOf(zip, '[Content_Types].xml');
@@ -321,5 +336,5 @@
     if (hasCore && typeof JSZip !== 'undefined') { var zip = new JSZip(); entries.forEach(function (e) { zip.file(e.name, e.data); }); zipBlob = await zip.generateAsync({ type: 'blob', mimeType: XML_MIME }); }
     return { entries: entries, textEntries: textEntries, text: textEntries.join('\n\n'), zipBlob: zipBlob, recoverablePackage: !!zipBlob };
   }
-  return { analyzeBloat: analyzeBloat, trimExcelBloat: trimExcelBloat, dedupeExcelStyles: dedupeExcelStyles, unhideExcelRowsCols: unhideExcelRowsCols, scanExcelErrors: scanExcelErrors, normalizePrint: normalizePrint, diagnoseOffice: diagnoseOffice, repairOffice: repairOffice, salvageCorruptZip: salvageCorruptZip, listSheets: listSheets, xmlOk: xmlOk, colNumber: colNumber, colName: colName };
+  return { analyzeBloat: analyzeBloat, trimExcelBloat: trimExcelBloat, dedupeExcelStyles: dedupeExcelStyles, unhideExcelRowsCols: unhideExcelRowsCols, scanExcelErrors: scanExcelErrors, cleanExcelRules:cleanExcelRules,freezeExcelValues:freezeExcelValues, normalizePrint: normalizePrint, diagnoseOffice: diagnoseOffice, repairOffice: repairOffice, salvageCorruptZip: salvageCorruptZip, listSheets: listSheets, xmlOk: xmlOk, colNumber: colNumber, colName: colName };
 }));

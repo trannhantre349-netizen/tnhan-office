@@ -504,11 +504,16 @@
       <button id="vn-use-open" class="btn btn-ghost" type="button">Dùng file đang mở ở tab 1</button>
       <p id="vn-fonts" class="note"></p>
       <label class="output-name-label" for="vn-font-target">Font đích</label>
-      <select id="vn-font-target" class="output-name-input"><option>Times New Roman</option><option>Arial</option><option>Calibri</option><option>Tahoma</option></select>
+      <select id="vn-font-target" class="output-name-input"><option>Times New Roman</option><option>Arial</option><option>Calibri</option><option>Segoe UI</option><option>Tahoma</option><option>Roboto</option></select>
+      <label class="option-label"><input id="vn-normalize" type="checkbox"> Chuẩn hóa Unicode và dọn ký tự ẩn</label>
+      <label class="option-label"><input id="vn-remove-joiner" type="checkbox"> Xóa cả ZWJ (có thể ảnh hưởng emoji)</label>
+      <div class="actions"><button id="vn-scan-fonts" class="btn btn-ghost" type="button" disabled>Quét font trong tài liệu</button><label for="vn-font-target-custom">Font đích tùy chỉnh</label><input id="vn-font-target-custom" type="text" maxlength="80" placeholder="Nhập tên font"></div>
+      <div id="vn-font-list" class="breakdown"></div>
+      <label class="option-label"><input id="vn-override-theme" type="checkbox"> Ghi đè font Theme tương ứng</label>
       <label class="option-label"><input id="vn-force" type="checkbox"> Ép chuyển toàn bộ text XML (chọn nguồn thủ công)</label>
       <div id="vn-source-wrap" class="is-hidden"><label class="output-name-label" for="vn-source">Bảng mã nguồn</label><select id="vn-source" class="output-name-input"><option value="vni">VNI-Windows</option><option value="tcvn">TCVN3 (ABC)</option></select><p class="note">Chế độ này có thể đổi nhầm dấu câu hoặc ký hiệu trong đoạn Unicode.</p></div>
       <div id="vn-preview" class="breakdown"></div>
-      <div class="actions"><button id="vn-convert" class="btn btn-primary" type="button" disabled>Xem trước chuyển mã</button><button id="vn-export" class="btn btn-ghost" type="button" disabled>Xuất Unicode</button><button id="vn-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+      <div class="actions"><button id="vn-convert" class="btn btn-primary" type="button" disabled>Xem trước chuyển mã</button><button id="vn-export" class="btn btn-ghost" type="button" disabled>Xuất Unicode</button><button id="vn-normalize-run" class="btn btn-ghost" type="button" disabled>Chuẩn hóa Unicode</button><button id="vn-font-run" class="btn btn-ghost" type="button" disabled>Đổi font đã chọn</button><button id="vn-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
     </section>
   </div>
 
@@ -523,14 +528,20 @@
       <section id="repair-view-bloat" class="repair-view" role="tabpanel" aria-labelledby="repair-sub-bloat-btn">
         <h3 class="sub-title">Dọn phình Excel</h3>
         <p class="note">Chỉ áp dụng .xlsx/.xlsm. Xử lý XML cục bộ; không thay đổi sâu styles.xml.</p>
-        <div class="actions"><label class="btn btn-ghost" for="repair-bloat-file">Chọn file Excel</label><input id="repair-bloat-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm"><button id="repair-bloat-use-open" class="btn btn-ghost" type="button">Dùng file đang mở ở tab 1</button></div>
+      <div class="actions"><label class="btn btn-ghost" for="repair-bloat-file">Chọn file Excel</label><input id="repair-bloat-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm"><button id="repair-bloat-use-open" class="btn btn-ghost" type="button">Dùng file đang mở ở tab 1</button></div>
         <p id="repair-bloat-file-name" class="note">Chưa chọn file.</p>
         <label class="option-label"><input id="repair-remove-calcchain" type="checkbox" checked> Xóa calcChain (Excel sẽ tự dựng lại; gỡ luôn Relationship và Override tương ứng)</label>
         <label class="option-label"><input id="repair-remove-refnames" type="checkbox"> Dọn definedName trỏ tới #REF!</label>
         <label class="option-label"><input id="repair-remove-print-area" type="checkbox"> Bao gồm cả _xlnm.Print_Area trong mục dọn tên lỗi</label>
         <label class="option-label"><input id="repair-dedupe-styles" type="checkbox"> Gộp style trùng lặp trong styles.xml (hữu ích khi Excel phình style hoặc báo quá nhiều định dạng)</label>
         <label class="option-label"><input id="repair-unhide" type="checkbox"> Hiện hàng/cột ẩn và gỡ bộ lọc kẹt</label>
+        <label class="option-label"><input id="repair-clean-cf" type="checkbox"> Dọn Conditional Formatting trùng lặp / lỗi #REF!</label>
+        <label class="option-label"><input class="repair-option-nested" id="repair-delete-cf" type="checkbox"> Xóa toàn bộ Conditional Formatting</label>
+        <label class="option-label"><input id="repair-clean-dv" type="checkbox"> Dọn Data Validation trùng lặp / lỗi #REF!</label>
+        <label class="option-label"><input id="repair-freeze-values" type="checkbox"> Chốt công thức sang giá trị tĩnh</label>
+        <label class="option-label"><input id="repair-freeze-errors" type="checkbox"> Chốt cả ô lỗi</label><p class="note">Nên lưu bản sao trước khi chốt công thức.</p>
         <div class="actions"><button id="repair-bloat-analyze" class="btn btn-primary" type="button">Phân tích và dọn</button><button id="repair-bloat-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
+        <button id="repair-skipped-csv" class="btn btn-ghost is-hidden" type="button">Tải danh sách công thức bỏ qua CSV</button>
         <div class="actions"><button id="repair-scan-errors" class="btn btn-ghost" type="button">Quét lỗi công thức</button><button id="repair-error-csv" class="btn btn-ghost is-hidden" type="button">Xuất lỗi CSV</button></div><div id="repair-error-report" class="breakdown" aria-live="polite"></div><button id="repair-error-more" class="btn btn-ghost is-hidden" type="button">Xem thêm</button>
         <p id="repair-bloat-error" class="alert alert-error is-hidden" role="alert"></p><div id="repair-bloat-report" class="breakdown" aria-live="polite"></div><button id="repair-bloat-download" class="btn btn-primary is-hidden" type="button">Tải file đã dọn</button>
       </section>
@@ -647,7 +658,9 @@
         <button id="merge-mode-btn" class="mode-btn is-active" type="button" role="tab" aria-selected="true">Gộp nhiều Excel</button>
         <button id="export-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">Xuất CSV / JSON</button>
         <button id="extract-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">Tách Excel &amp; Trích chữ</button>
+        <button id="csv-repair-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">Cứu CSV → Excel</button>
       </div>
+      <section id="csv-repair-view" class="is-hidden" aria-labelledby="merge-title"><label class="btn btn-ghost" for="csv-repair-file">Chọn CSV / TSV / TXT</label><input id="csv-repair-file" class="visually-hidden" type="file" accept=".csv,.tsv,.txt"><p id="csv-repair-name" class="note">Chưa chọn file.</p><div class="merge-options"><label>Bảng mã <select id="csv-repair-encoding"><option value="auto">Tự động</option><option value="utf-8">UTF-8</option><option value="utf-16le">UTF-16LE</option><option value="utf-16be">UTF-16BE</option><option value="windows-1258">Windows-1258</option><option value="windows-1252">Windows-1252</option></select></label><label>Dấu phân tách <select id="csv-repair-delimiter"><option value="auto">Tự động</option><option value=",">Phẩy (,)</option><option value=";">Chấm phẩy (;)</option><option value="\t">Tab</option><option value="|">Gạch đứng (|)</option></select></label></div><div id="csv-repair-preview" class="breakdown"></div><div class="actions"><label>CSV đầu ra <select id="csv-repair-out-delimiter"><option value=",">Phẩy (,)</option><option value=";">Chấm phẩy (;)</option></select></label><button id="csv-repair-export-csv" class="btn btn-primary" type="button" disabled>Xuất .csv</button><button id="csv-repair-export-xlsx" class="btn btn-primary" type="button" disabled>Xuất .xlsx</button></div><p id="csv-repair-error" class="alert alert-error is-hidden" role="alert"></p></section>
       <section id="merge-view" aria-labelledby="merge-title">
         <label class="btn btn-ghost" for="merge-files">Thêm file Excel</label>
         <input id="merge-files" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.xls,.doc,.ppt" multiple>

@@ -71,6 +71,30 @@
     var parsed = new DOMParser().parseFromString(xml, 'application/xml');
     return parsed.getElementsByTagName('parsererror').length === 0;
   }
+  function decodeAllEntities(s) { return String(s).replace(/&(#x[0-9a-f]+|#\d+|lt|gt|amp|quot|apos);/gi,function(m,k){if(k.charAt(0)==='#'){var n=k.charAt(1).toLowerCase()==='x'?parseInt(k.slice(2),16):parseInt(k.slice(1),10);return Number.isFinite(n)?String.fromCodePoint(n):m;}return ({lt:'<',gt:'>',amp:'&',quot:'"',apos:"'"})[k.toLowerCase()]||m;}); }
+  function normalizeUnicodeAndHidden(buffer, options) {
+    options=options||{};var zip=new root.JSZip(),stats={normalized:0,nbsp:0,zeroWidth:0,changes:[]};
+    return root.JSZip.loadAsync(buffer).then(async function(input){zip=input;var names=Object.keys(zip.files).filter(function(n){return /\.(?:xml|rels)$/i.test(n)&&!zip.files[n].dir;});
+      for(var i=0;i<names.length;i++){var name=names[i],xml=await zip.file(name).async('string'),changed=false;
+        xml=xml.replace(/<((?:w:|a:)?t)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi,function(all,tag,attrs,raw){var v=decodeAllEntities(raw),old=v,nfc=v.normalize('NFC');if(nfc!==v)stats.normalized++;v=nfc;v=v.replace(/\u00A0/g,function(){stats.nbsp++;return ' ';});v=v.replace(/[\u200B\u200C\uFEFF\u00AD]/g,function(){stats.zeroWidth++;return '';});if(options.removeJoiner)v=v.replace(/\u200D/g,function(){stats.zeroWidth++;return '';});if(v===old && !/&#(?:160|x0*a0|8203|x0*200b);/i.test(raw))return all;changed=true;var esc=escapeXml(v),a=attrs;if(/^\s/.test(v)||/\s$/.test(v)||/\s{2,}/.test(v)){if(!/\bxml:space\s*=/.test(a))a+=' xml:space="preserve"';}return '<'+tag+a+'>'+esc+'</'+tag+'>';});
+        if(changed){if(!xmlValid(xml))throw new Error('XML sau chuẩn hóa không hợp lệ: '+name);zip.file(name,xml);stats.changes.push(name);}
+      }return {blob:await zip.generateAsync({type:'blob'}),stats:stats};
+    });
+  }
+  function scanOfficeFonts(buffer) {
+    return root.JSZip.loadAsync(buffer).then(async function(zip){var found=Object.create(null),names=Object.keys(zip.files).filter(function(n){return /\.xml$/i.test(n)&&!zip.files[n].dir;});
+      for(var i=0;i<names.length;i++){var n=names[i];if(!/^(xl\/styles\.xml|xl\/theme\/theme\d+\.xml|word\/(?:fontTable|styles|document|header\d*|footer\d*|footnotes|endnotes|theme\d*)\.xml|ppt\/(?:slides\/slide\d+|slideMasters\/.*|slideLayouts\/.*|theme\/theme\d+)\.xml)$/i.test(n))continue;var xml=await zip.file(n).async('string'),re=/\bw:(?:ascii|hAnsi|cs|eastAsia)\s*=\s*(["'])(.*?)\1|typeface\s*=\s*(["'])(.*?)\3/gi,m;while((m=re.exec(xml))){var f=decodeAllEntities(m[2]||m[4]);if(f)found[f]=(found[f]||0)+1;}xml.replace(/<font\b[^>]*>[\s\S]*?<\/font>/gi,function(block){block.replace(/<name\b[^>]*\bval\s*=\s*(["'])(.*?)\1/gi,function(_,q,f){f=decodeAllEntities(f);if(f)found[f]=(found[f]||0)+1;return _;});return block;});}
+      return Object.keys(found).sort().map(function(font){return {font:font,count:found[font]};});});
+  }
+  function replaceOfficeFonts(buffer, selected, target, overrideTheme) {
+    var chosen=Object.create(null);(selected||[]).forEach(function(f){chosen[f]=true;});var safe=escapeXml(target||'Arial');
+    return root.JSZip.loadAsync(buffer).then(async function(zip){var names=Object.keys(zip.files).filter(function(n){return /\.xml$/i.test(n)&&!zip.files[n].dir;});
+      for(var i=0;i<names.length;i++){var n=names[i];if(!/^(xl\/styles\.xml|xl\/theme\/theme\d+\.xml|word\/(?:fontTable|styles|document|header\d*|footer\d*|footnotes|endnotes|theme\d*)\.xml|ppt\/(?:slides\/slide\d+|slideMasters\/.*|slideLayouts\/.*|theme\/theme\d+)\.xml)$/i.test(n))continue;var xml=await zip.file(n).async('string'),changed=false;
+        xml=xml.replace(/<font\b[^>]*>[\s\S]*?<\/font>/gi,function(fontBlock){return fontBlock.replace(/<name\b([^>]*)\bval\s*=\s*(["'])(.*?)\2([^>]*)\s*\/?\s*>/i,function(tag,before,q,f,after){if(!chosen[decodeAllEntities(f)])return tag;changed=true;return '<name'+before+'val='+q+safe+q+after+(/\/\s*>$/.test(tag)?'/>':'>');});});
+        xml=xml.replace(/<(?:w:rFonts|a:latin|a:ea|a:cs)\b[^>]*>/gi,function(tag){var re=/\b(w:(?:ascii|hAnsi|cs|eastAsia)|typeface)\s*=\s*(["'])(.*?)\2/gi,m,attrs=[];while((m=re.exec(tag)))attrs.push({key:m[1],value:m[3]});var hit=attrs.some(function(a){return chosen[decodeAllEntities(a.value)];});if(!hit)return tag;changed=true;tag=tag.replace(/\b(w:(?:ascii|hAnsi|cs|eastAsia)|typeface)\s*=\s*(["'])(.*?)\2/gi,function(a,k,q,v){return chosen[decodeAllEntities(v)]?k+'='+q+safe+q:a;});if(overrideTheme)tag=tag.replace(/\s+w:(?:ascii|hAnsi|cs|eastAsia)Theme\s*=\s*(["']).*?\1/gi,'');return tag;});
+        if(changed){if(!xmlValid(xml))throw new Error('XML sau đổi font không hợp lệ: '+n);zip.file(n,xml);}}
+      return {blob:await zip.generateAsync({type:'blob'}),selected:selected.length,target:target};});
+  }
   function transformXml(xml, path, options) {
     var changed = false, preview = [], target = options.target || 'Times New Roman';
     function textNode(value, source, upper) {
@@ -183,5 +207,5 @@
     }
     return { blob: await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument' }), changes: changes, previews: previews, conflicts: conflicts };
   }
-  root.VnEncoding = { detectLegacyFonts: detectLegacyFonts, convertText: convertText, transformXml: transformXml, convertOfficeBuffer: convertOfficeBuffer };
+  root.VnEncoding = { detectLegacyFonts: detectLegacyFonts, convertText: convertText, transformXml: transformXml, convertOfficeBuffer: convertOfficeBuffer, normalizeUnicodeAndHidden:normalizeUnicodeAndHidden, scanOfficeFonts:scanOfficeFonts, replaceOfficeFonts:replaceOfficeFonts };
 })(typeof window !== 'undefined' ? window : globalThis);

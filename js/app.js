@@ -232,10 +232,10 @@
     if (key === 'delimiter') id = 'export-delimiter';
     mergeDom[key] = document.getElementById(id);
   });
-  var mergeState = { queue: [], controller: null, running: false, exportFile: null, exportBook: null, extractFile:null, extractBuffer:null, extractBook:null };
+  var mergeState = { queue: [], controller: null, running: false, exportFile: null, exportBook: null, extractFile:null, extractBuffer:null, extractBook:null, csvFile:null,csvRows:null,csvBlob:null };
 
   var repairDom = {};
-  ['bloatFile','bloatUseOpen','bloatFileName','removeCalcchain','removeRefnames','removePrintArea','dedupeStyles','unhide','scanErrors','errorCsv','errorReport','errorMore','bloatAnalyze','bloatReset','bloatError','bloatReport','bloatDownload',
+  ['bloatFile','bloatUseOpen','bloatFileName','removeCalcchain','removeRefnames','removePrintArea','dedupeStyles','unhide','scanErrors','errorCsv','errorReport','errorMore','bloatAnalyze','bloatReset','bloatError','bloatReport','bloatDownload','cleanCf','deleteCf','cleanDv','freezeValues','freezeErrors','skippedCsv',
     'printFile','printUseOpen','printFileName','printSheets','printOrientation','printMargins','printFit','printArea','printBreaks','printEmptyP','printRun','printReset','printError','printSummary',
     'fixFile','fixUseOpen','fixFileName','fixXml','fixRels','fixExternal','fixCalc','fixDefaults','fixDiagnose','fixRun','fixSalvage','fixReset','fixError','fixReport','fixDownload','fixTextDownload'].forEach(function (key) {
     var id = 'repair-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
@@ -347,8 +347,8 @@
   };
 
   var toastTimer = null;
-  var vnState = { file: null, buffer: null, blob: null, base: '' };
-  var repairState = { bloatFile: null, bloatBlob: null, printFile: null, printBlob: null, fixFile: null, fixBlob: null, textBlob: null, diagnosis: null, salvage: null, errors: [], errorVisible: 0, errorBody: null };
+  var vnState = { file: null, buffer: null, blob: null, base: '', selectedFonts:[],suffix:'-unicode' };
+  var repairState = { bloatFile: null, bloatBlob: null, printFile: null, printBlob: null, fixFile: null, fixBlob: null, textBlob: null, diagnosis: null, salvage: null, errors: [], errorVisible: 0, errorBody: null,freezeSkipped:[] };
 
   /* ------------------------------ Tiện ích ------------------------------ */
 
@@ -2497,7 +2497,7 @@
   }
 
   function resetVn() {
-    vnState = { file: null, buffer: null, blob: null, base: '' };
+    vnState = { file: null, buffer: null, blob: null, base: '',selectedFonts:[],suffix:'-unicode' };
     if (dom.vnFileInput) dom.vnFileInput.value = '';
     setText(dom.vnError, ''); show(dom.vnError, false); setText(dom.vnFonts, '');
     show(dom.vnToUnlock, false);
@@ -2508,6 +2508,7 @@
     if (dom.vnPreview) dom.vnPreview.textContent = '';
     if (dom.vnConvert) dom.vnConvert.disabled = true;
     if (dom.vnExport) dom.vnExport.disabled = true;
+    ['vn-font-list','vn-normalize-run','vn-font-run','vn-scan-fonts','vn-normalize','vn-remove-joiner','vn-override-theme','vn-font-target-custom'].forEach(function(id){var el=document.getElementById(id);if(el&&el.type==='checkbox')el.checked=false;if(id==='vn-font-list')el.textContent='';if(/-run$/.test(id))el.disabled=true;});
   }
   function handleVnFile(file) {
     resetVn();
@@ -2523,6 +2524,7 @@
       var found = await VnEncoding.detectLegacyFonts(buffer);
       setText(dom.vnFonts, found.fonts.length ? 'Font cũ phát hiện: ' + found.fonts.map(function (x) { return x.font + ' (' + x.count + ')' + (x.uppercase ? ' — kiểu chữ hoa' : ''); }).join(', ') : 'Chưa phát hiện font VNI/TCVN3 trong tài liệu.');
       dom.vnConvert.disabled = false;
+      document.getElementById('vn-scan-fonts').disabled=false;document.getElementById('vn-normalize-run').disabled=!document.getElementById('vn-normalize').checked;
     }).catch(function (err) { setText(dom.vnError, err && err.message || 'Không đọc được tài liệu.'); show(dom.vnError, true); });
   }
   async function previewVnConversion() {
@@ -2541,9 +2543,14 @@
     bindFileDropzone(dom.vnDropzone, dom.vnFileInput, handleVnFile);
     dom.vnForce.addEventListener('change', function () { show(dom.vnSourceWrap, dom.vnForce.checked); });
     dom.vnConvert.addEventListener('click', previewVnConversion);
+    var vnNormalize=document.getElementById('vn-normalize'),vnRemoveJoiner=document.getElementById('vn-remove-joiner'),vnNormalizeRun=document.getElementById('vn-normalize-run'),vnFontList=document.getElementById('vn-font-list'),vnFontRun=document.getElementById('vn-font-run'),vnScanFonts=document.getElementById('vn-scan-fonts'),vnTargetCustom=document.getElementById('vn-font-target-custom'),vnOverride=document.getElementById('vn-override-theme');
+    vnScanFonts.addEventListener('click',async function(){if(!vnState.buffer)return;try{var fonts=await VnEncoding.scanOfficeFonts(vnState.buffer);vnFontList.textContent='';vnState.selectedFonts=[];var symbols=/^(symbol|wingdings|webdings|marlett|mt extra|cambria math)$/i;fonts.forEach(function(x){var label=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='checkbox';input.value=x.font;input.checked=!symbols.test(x.font);input.addEventListener('change',function(){vnState.selectedFonts=Array.prototype.map.call(vnFontList.querySelectorAll('input:checked'),function(e){return e.value;});vnFontRun.disabled=!vnState.selectedFonts.length;});span.textContent=x.font+' ('+x.count+')';label.className='option-label';label.appendChild(input);label.appendChild(span);vnFontList.appendChild(label);if(input.checked)vnState.selectedFonts.push(x.font);});var note=document.createElement('p');note.className='note';note.textContent='Font ký hiệu như Symbol, Wingdings, Webdings, Marlett, MT Extra và Cambria Math được bỏ chọn mặc định để tránh làm đổi ký hiệu.';vnFontList.appendChild(note);vnFontRun.disabled=!vnState.selectedFonts.length;}catch(err){setText(dom.vnError,err.message||'Không quét được font.');show(dom.vnError,true);}});
+    vnNormalizeRun.addEventListener('click',async function(){if(!vnState.buffer)return;try{var r=await VnEncoding.normalizeUnicodeAndHidden(vnState.buffer,{removeJoiner:vnRemoveJoiner.checked});vnState.blob=r.blob;vnState.suffix='-chuan-unicode';setText(dom.vnError,'Đã chuẩn hóa '+r.stats.normalized+' chuỗi NFC, thay '+r.stats.nbsp+' NBSP, xóa '+r.stats.zeroWidth+' ký tự ẩn.');show(dom.vnError,true);dom.vnExport.disabled=false;}catch(err){setText(dom.vnError,err.message||'Không chuẩn hóa được tài liệu.');show(dom.vnError,true);}});
+    vnFontRun.addEventListener('click',async function(){if(!vnState.buffer||!vnState.selectedFonts.length)return;try{var target=vnTargetCustom.value.trim()||dom.vnFontTarget.value,r=await VnEncoding.replaceOfficeFonts(vnState.buffer,vnState.selectedFonts,target,vnOverride.checked);vnState.blob=r.blob;vnState.suffix='-doi-font';setText(dom.vnError,'Đã đổi '+r.selected+' font đã chọn sang '+target+'.');show(dom.vnError,true);dom.vnExport.disabled=false;}catch(err){setText(dom.vnError,err.message||'Không đổi được font.');show(dom.vnError,true);}});
+    vnNormalize.addEventListener('change',function(){vnNormalizeRun.disabled=!vnState.buffer||!vnNormalize.checked;});
     dom.vnExport.addEventListener('click', function () {
       if (!vnState.blob || !vnState.file) return;
-      var ext = U.extensionOf(vnState.file.name), name = U.sanitizeBaseName(vnState.base, 'tai-lieu') + '-unicode.' + ext;
+      var ext = U.extensionOf(vnState.file.name), name = U.sanitizeBaseName(vnState.base, 'tai-lieu') + vnState.suffix + '.' + ext;
       downloadBlob(vnState.blob, name, ext);
     });
     dom.vnReset.addEventListener('click', resetVn);
@@ -2607,7 +2614,7 @@
   }
 
   function repairClear(kind) {
-    if (kind === 'bloat') { repairState.bloatFile = null; repairState.bloatBlob = null; repairState.errors=[]; repairState.errorVisible=0; repairState.errorBody=null; repairDom.errorReport.textContent=''; show(repairDom.errorCsv,false); show(repairDom.errorMore,false); }
+    if (kind === 'bloat') { repairState.bloatFile = null; repairState.bloatBlob = null; repairState.errors=[]; repairState.errorVisible=0; repairState.errorBody=null; repairState.freezeSkipped=[];repairDom.cleanCf.checked=false;repairDom.deleteCf.checked=false;repairDom.cleanDv.checked=false;repairDom.freezeValues.checked=false;repairDom.freezeErrors.checked=false;show(repairDom.skippedCsv,false); repairDom.errorReport.textContent=''; show(repairDom.errorCsv,false); show(repairDom.errorMore,false); }
     if (kind === 'print') { repairState.printFile = null; repairState.printBlob = null; repairDom.printSheets.textContent = ''; repairDom.printOrientation.value = ''; repairDom.printMargins.value = ''; repairDom.printFit.checked = false; repairDom.printArea.checked = false; repairDom.printBreaks.checked = false; repairDom.printEmptyP.checked = false; }
     if (kind === 'fix') { repairState.fixFile = null; repairState.fixBlob = null; repairState.textBlob = null; repairState.diagnosis = null; repairState.salvage = null; repairDom.fixXml.checked = true; repairDom.fixRels.checked = false; repairDom.fixExternal.checked = false; repairDom.fixCalc.checked = false; repairDom.fixDefaults.checked = false; show(repairDom.fixRun, false); show(repairDom.fixSalvage, false); show(repairDom.fixDownload, false); show(repairDom.fixTextDownload, false); repairDom.fixReport.textContent = ''; }
     var input = repairDom[kind + 'File']; if (input) input.value = '';
@@ -2630,11 +2637,15 @@
     try {
       var buffer = await file.arrayBuffer(), before = buffer.byteLength;
       var result = await Repair.trimExcelBloat(buffer, { removeCalcChain: repairDom.removeCalcchain.checked, removeRefNames: repairDom.removeRefnames.checked, removePrintArea: repairDom.removePrintArea.checked, dedupeStyles: repairDom.dedupeStyles.checked, unhide: repairDom.unhide.checked });
+      var ruleReport=[]; if(repairDom.cleanCf.checked||repairDom.deleteCf.checked||repairDom.cleanDv.checked){var rules=await Repair.cleanExcelRules(result.blob,{cleanConditionalFormatting:repairDom.cleanCf.checked,deleteAllConditionalFormatting:repairDom.deleteCf.checked,cleanDataValidation:repairDom.cleanDv.checked});result.blob=rules.blob;ruleReport=rules.report;}
+      var freeze=null;if(repairDom.freezeValues.checked){freeze=await Repair.freezeExcelValues(result.blob,{freezeErrors:repairDom.freezeErrors.checked});result.blob=freeze.blob;}
       repairState.bloatBlob = result.blob;
       repairRenderRows(repairDom.bloatReport, ['Sheet', 'Dòng cuối: trước → sau', 'Cột cuối: trước → sau', 'Đã cắt row/cell'], result.report.map(function (r) { return [r.name, r.oldLastRow + ' → ' + r.newLastRow, r.oldLastCol + ' → ' + r.newLastCol, r.rowsRemoved + ' / ' + r.cellsRemoved]; }));
       var p = document.createElement('p'); p.className = 'note'; p.textContent = 'Dung lượng ZIP ước tính: ' + formatBytes(before) + ' → ' + formatBytes(result.blob.size) + '. cellXfs: ' + result.cellXfs + ', fonts: ' + result.fonts + (result.styleWarning ? ' — styles.xml có nhiều cellXfs; không tự sửa bảng kiểu.' : ''); repairDom.bloatReport.appendChild(p);
       if (result.styleCounts) { var s=result.styleCounts, sp=document.createElement('p'); sp.className='note'; sp.textContent='styles.xml trước → sau: cellXfs '+s.before.cellXfs+' → '+s.after.cellXfs+', fonts '+s.before.fonts+' → '+s.after.fonts+', fills '+s.before.fills+' → '+s.after.fills+', borders '+s.before.borders+' → '+s.after.borders+', numFmts '+s.before.numFmts+' → '+s.after.numFmts+'.'; repairDom.bloatReport.appendChild(sp); }
       if (result.unhidden) { var u=result.unhidden, up=document.createElement('p'); up.className='note'; up.textContent='Đã hiện '+u.rows+' hàng, '+u.columns+' cột; gỡ '+u.filters+' bộ lọc cột.'; repairDom.bloatReport.appendChild(up); }
+      ruleReport.forEach(function(x){var p=document.createElement('p');p.className='note';p.textContent=x.sheet+': đã dọn '+x.conditionalFormatting+' Conditional Formatting và '+x.dataValidation+' Data Validation.';repairDom.bloatReport.appendChild(p);});
+      if(freeze){var p=document.createElement('p');p.className='note';p.textContent='Đã chốt '+freeze.frozen+' ô công thức; bỏ qua '+(freeze.skipped.length+freeze.skippedNoCache.length)+' ô do thiếu cache, nhóm shared formula hoặc ô lỗi chưa chọn.';repairDom.bloatReport.appendChild(p);repairState.freezeSkipped=freeze.skipped.concat(freeze.skippedNoCache);show(repairDom.skippedCsv,repairState.freezeSkipped.length>0);}
       show(repairDom.bloatDownload, true); setText(repairDom.bloatError, ''); show(repairDom.bloatError, false);
     } catch (err) { setText(repairDom.bloatError, err && err.message || 'Không thể dọn file Excel.'); show(repairDom.bloatError, true); }
   }
@@ -2729,6 +2740,7 @@
       } catch(err){setText(repairDom.bloatError,err.message||'Không quét được lỗi.');show(repairDom.bloatError,true);}
     });
     repairDom.errorMore.addEventListener('click',function(){repairRenderErrorPage();});
+    repairDom.skippedCsv.addEventListener('click',function(){var rows=[['Sheet!Ô']].concat((repairState.freezeSkipped||[]).map(function(x){return [x];}));var csv='\uFEFF'+rows.map(function(r){return r.map(function(v){var s=String(v);return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\r\n');downloadBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),'cong-thuc-bo-qua.csv','csv');});
     repairDom.errorCsv.addEventListener('click',function(){var rows=[['Sheet','Ô','Loại lỗi','Công thức']].concat((repairState.errors||[]).map(function(x){return [x.sheet,x.cell,x.type,x.formula];}));var content='\uFEFF'+rows.map(function(row){return row.map(function(value){var s=String(value||'');return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\r\n');downloadBlob(new Blob([content],{type:'text/csv;charset=utf-8'}),'loi-cong-thuc.csv','csv');});
     repairDom.printRun.addEventListener('click', runPrintRepair); repairDom.printReset.addEventListener('click', function () { repairClear('print'); });
     repairDom.fixDiagnose.addEventListener('click', runFixDiagnosis); repairDom.fixRun.addEventListener('click', runFixRepair); repairDom.fixSalvage.addEventListener('click', runFixSalvage); repairDom.fixReset.addEventListener('click', function () { repairClear('fix'); });
@@ -3063,8 +3075,8 @@
 
   function mergeSetMode(mode) {
     if (typeof mode === 'boolean') mode = mode ? 1 : 0;
-    show(mergeDom.mergeView, mode === 0); show(mergeDom.exportView, mode === 1); show(mergeDom.extractView, mode === 2);
-    toggleTabButton(mergeDom.modeBtn, mode === 0); toggleTabButton(mergeDom.exportModeBtn, mode === 1); toggleTabButton(mergeDom.extractModeBtn, mode === 2);
+    show(mergeDom.mergeView, mode === 0); show(mergeDom.exportView, mode === 1); show(mergeDom.extractView, mode === 2);show(document.getElementById('csv-repair-view'),mode===3);
+    toggleTabButton(mergeDom.modeBtn, mode === 0); toggleTabButton(mergeDom.exportModeBtn, mode === 1); toggleTabButton(mergeDom.extractModeBtn, mode === 2);toggleTabButton(document.getElementById('csv-repair-mode-btn'),mode===3);
   }
 
   function mergeRenderQueue() {
@@ -3184,6 +3196,12 @@
 
   function bindMerge() {
     mergeDom.modeBtn.addEventListener('click', function () { mergeSetMode(0); }); mergeDom.exportModeBtn.addEventListener('click', function () { mergeSetMode(1); }); mergeDom.extractModeBtn.addEventListener('click', function () { mergeSetMode(2); });
+    document.getElementById('csv-repair-mode-btn').addEventListener('click',function(){mergeSetMode(3);});
+    var csvFile=document.getElementById('csv-repair-file'),csvName=document.getElementById('csv-repair-name'),csvPreview=document.getElementById('csv-repair-preview'),csvEncoding=document.getElementById('csv-repair-encoding'),csvDelimiter=document.getElementById('csv-repair-delimiter'),csvOutDelim=document.getElementById('csv-repair-out-delimiter'),csvError=document.getElementById('csv-repair-error'),csvOut=document.getElementById('csv-repair-export-csv'),xlsxOut=document.getElementById('csv-repair-export-xlsx');
+    async function loadCsvRepair(){var f=csvFile.files&&csvFile.files[0];mergeState.csvFile=f||null;mergeState.csvRows=null;csvPreview.textContent='';show(csvError,false);if(!f){csvOut.disabled=true;xlsxOut.disabled=true;return;}csvName.textContent=f.name;try{var decoded=await Merge.decodeDelimited(await f.arrayBuffer(),csvEncoding.value),delim=csvDelimiter.value==='auto'?Merge.detectDelimiter(decoded.text):csvDelimiter.value,rows=Merge.parseDelimited(decoded.text,delim);mergeState.csvRows=rows;csvOut.disabled=!rows.length;xlsxOut.disabled=!rows.length;var table=document.createElement('table'),body=document.createElement('tbody');rows.slice(0,10).forEach(function(row){var tr=document.createElement('tr');row.forEach(function(value){var td=document.createElement('td');td.textContent=value;tr.appendChild(td);});body.appendChild(tr);});table.appendChild(body);csvPreview.appendChild(table);var note=document.createElement('p');note.className='note';note.textContent='Bảng mã: '+decoded.encoding+'; dấu phân tách: '+(delim==='\t'?'Tab':delim)+'. Đã đọc '+rows.length+' dòng.';csvPreview.appendChild(note);}catch(err){setText(csvError,err.message||'Không đọc được tệp văn bản.');show(csvError,true);}}
+    csvFile.addEventListener('change',loadCsvRepair);csvEncoding.addEventListener('change',function(){if(csvFile.files&&csvFile.files[0])loadCsvRepair();});csvDelimiter.addEventListener('change',function(){if(csvFile.files&&csvFile.files[0])loadCsvRepair();});
+    csvOut.addEventListener('click',function(){if(!mergeState.csvRows)return;var content='\uFEFF'+mergeState.csvRows.map(function(row){return row.map(function(v){var s=String(v);return /["\r\n]/.test(s)||s.includes(csvOutDelim.value)?'"'+s.replace(/"/g,'""')+'"':s;}).join(csvOutDelim.value);}).join('\r\n');triggerDownload(new Blob([content],{type:'text/csv;charset=utf-8'}),U.sanitizeBaseName((mergeState.csvFile.name||'du-lieu').replace(/\.[^.]+$/,''),'du-lieu')+'-utf8.csv');});
+    xlsxOut.addEventListener('click',async function(){if(!mergeState.csvRows)return;try{var blob=await Merge.rowsToWorkbook(mergeState.csvRows),name=U.sanitizeBaseName((mergeState.csvFile.name||'du-lieu').replace(/\.[^.]+$/,''),'du-lieu')+'.xlsx';triggerDownload(blob,name);}catch(err){setText(csvError,err.message||'Không tạo được bảng tính.');show(csvError,true);}});
     mergeDom.sheetMode.addEventListener('change', function () { show(mergeDom.sheetNameWrap, mergeDom.sheetMode.value === 'name'); });
     mergeDom.files.addEventListener('change', function () { Array.prototype.forEach.call(mergeDom.files.files, function (file) { if (!mergeState.queue.some(function (x) { return x.name === file.name && x.size === file.size && x.lastModified === file.lastModified; })) mergeState.queue.push(file); }); mergeDom.files.value = ''; mergeRenderQueue(); });
     mergeDom.run.addEventListener('click', mergeRun); mergeDom.cancel.addEventListener('click', function () { if (mergeState.controller) mergeState.controller.abort(); }); mergeDom.reset.addEventListener('click', mergeReset);

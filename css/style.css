@@ -1562,4 +1562,7 @@ body {
   .repair-subtabs .mode-btn {
     flex: 0 0 auto;
   }
+
+  #tab-merge > .card > .repair-subtabs { flex-wrap: wrap; overflow-x: visible; }
+  #tab-merge > .card > .repair-subtabs .mode-btn { flex: 1 1 145px; }
 }
