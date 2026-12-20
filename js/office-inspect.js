@@ -267,6 +267,156 @@
     return { items: items };
   }
 
+  /* ------------------------- Kiểm định trước xuất ------------------------ */
+
+  function xmlParseHasError(text) {
+    if (typeof DOMParser === 'undefined') return null;
+    try {
+      var doc = new DOMParser().parseFromString(text, 'application/xml');
+      return doc.getElementsByTagName('parsererror').length > 0;
+    } catch (err) {
+      return true;
+    }
+  }
+
+  function xmlAttrLoose(tagText, name) {
+    var re = new RegExp('\\b' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i');
+    var m = re.exec(tagText);
+    return m ? (m[1] !== undefined ? m[1] : m[2]) : null;
+  }
+
+  function countMatches(text, re) {
+    var m = text.match(re);
+    return m ? m.length : 0;
+  }
+
+  function resolveRelTarget(baseDir, target) {
+    var joined = baseDir ? baseDir + '/' + target : target;
+    var parts = joined.split('/');
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (!p || p === '.') continue;
+      if (p === '..') { out.pop(); continue; }
+      out.push(p);
+    }
+    return out.join('/');
+  }
+
+  function isExternalTarget(target) {
+    var t = String(target || '').trim();
+    return /^(https?:\/\/|mailto:|file:|\\\\|#)/i.test(t);
+  }
+
+  async function preflightCheckZip(zip) {
+    var parseErrors = [];
+    var warnings = [];
+    var names = Object.keys(zip.files || {});
+    var fileSet = {};
+    var lowerSet = {};
+    names.forEach(function (n) {
+      if (zip.files[n].dir) return;
+      fileSet[n] = true;
+      lowerSet[n.toLowerCase()] = n;
+    });
+
+    var relsFiles = [];
+    var xmlFiles = [];
+    names.forEach(function (n) {
+      var file = zip.files[n];
+      if (file.dir) return;
+      var lower = n.toLowerCase();
+      if (/\.rels$/.test(lower)) relsFiles.push(n);
+      else if (/\.xml$/.test(lower)) xmlFiles.push(n);
+    });
+
+    var allXml = xmlFiles.concat(relsFiles);
+    var texts = {};
+    for (var i = 0; i < allXml.length; i++) {
+      var path = allXml[i];
+      var text = await zip.files[path].async('string');
+      texts[path] = text;
+      var bad = xmlParseHasError(text);
+      if (bad === true) parseErrors.push(path + ': XML không hợp lệ (parsererror).');
+    }
+
+    /* sharedStrings: đối chiếu count/uniqueCount với số <si> thực tế. */
+    Object.keys(texts).forEach(function (path) {
+      if (!/(^|\/)sharedstrings\.xml$/i.test(path)) return;
+      var text = texts[path];
+      var sstTag = (/<sst\b[^>]*>/.exec(text) || [])[0] || '';
+      var siCount = countMatches(text, /<si(?=[\s/>])/g);
+      var declaredCount = xmlAttrLoose(sstTag, 'count');
+      var declaredUnique = xmlAttrLoose(sstTag, 'uniqueCount');
+      if (declaredCount !== null && parseInt(declaredCount, 10) !== siCount) {
+        warnings.push(path + ': thuộc tính count=' + declaredCount + ' nhưng có ' + siCount + ' thẻ <si>.');
+      }
+      if (declaredUnique !== null && parseInt(declaredUnique, 10) !== siCount) {
+        warnings.push(path + ': thuộc tính uniqueCount=' + declaredUnique + ' nhưng có ' + siCount + ' thẻ <si>.');
+      }
+    });
+
+    /* worksheets: dataValidations count khớp số thẻ dataValidation con. */
+    Object.keys(texts).forEach(function (path) {
+      if (!/(^|\/)worksheets\/sheet[^/]*\.xml$/i.test(path)) return;
+      var text = texts[path];
+      var re = /<dataValidations\b[^>]*>[\s\S]*?<\/dataValidations>|<dataValidations\b[^>]*\/>/g;
+      var block;
+      while ((block = re.exec(text)) !== null) {
+        var tag = (/<dataValidations\b[^>]*>/.exec(block[0]) || [])[0] || '';
+        var declared = xmlAttrLoose(tag, 'count');
+        if (declared === null) continue;
+        var actual = countMatches(block[0], /<dataValidation(?=[\s/>])/g);
+        if (parseInt(declared, 10) !== actual) {
+          warnings.push(path + ': dataValidations count=' + declared + ' nhưng có ' + actual + ' thẻ dataValidation.');
+        }
+      }
+    });
+
+    /* word headers chứa watermark VML: root <w:hdr> phải khai báo xmlns:v và xmlns:o. */
+    Object.keys(texts).forEach(function (path) {
+      if (!/^word\/header[^/]*\.xml$/i.test(path)) return;
+      var text = texts[path];
+      if (text.indexOf('<v:shape') < 0 && text.indexOf('PowerPlusWaterMarkObject') < 0) return;
+      var rootTag = (/<w:hdr\b[^>]*>/.exec(text) || [])[0] || '';
+      if (!rootTag) {
+        warnings.push(path + ': có watermark VML nhưng không tìm thấy thẻ gốc <w:hdr>.');
+        return;
+      }
+      if (!/\bxmlns:v\s*=/.test(rootTag)) warnings.push(path + ': thẻ <w:hdr> thiếu xmlns:v dù có <v:shape>/watermark.');
+      if (!/\bxmlns:o\s*=/.test(rootTag)) warnings.push(path + ': thẻ <w:hdr> thiếu xmlns:o dù có <v:shape>/watermark.');
+    });
+
+    /* .rels: Relationship trỏ target nội bộ bị mồ côi. */
+    relsFiles.forEach(function (path) {
+      var text = texts[path];
+      var dirParts = path.split('/').slice(0, -1);
+      if (dirParts[dirParts.length - 1] === '_rels') dirParts.pop();
+      var baseDir = dirParts.join('/');
+      var re = /<Relationship\b[^>]*>/g;
+      var tag;
+      while ((tag = re.exec(text)) !== null) {
+        var tagText = tag[0];
+        if (/\bTargetMode\s*=\s*["']External["']/i.test(tagText)) continue;
+        var target = xmlAttrLoose(tagText, 'Target');
+        if (target === null || target === '' || isExternalTarget(target)) continue;
+        var resolved;
+        if (target.charAt(0) === '/') resolved = target.replace(/^\/+/, '');
+        else resolved = resolveRelTarget(baseDir, target);
+        if (!fileSet[resolved] && !lowerSet[resolved.toLowerCase()]) {
+          warnings.push(path + ': Relationship trỏ mục tiêu nội bộ không tồn tại — ' + target + '.');
+        }
+      }
+    });
+
+    return { xmlChecked: allXml.length, parseErrors: parseErrors, warnings: warnings };
+  }
+
+  async function preflightCheckBuffer(arrayBuffer) {
+    var zip = await loadZip(arrayBuffer);
+    return preflightCheckZip(zip);
+  }
+
   function dedupeName(name, used) {
     var out = name;
     var dot = name.lastIndexOf('.');
@@ -305,6 +455,8 @@
   return {
     configure: configure,
     inspectOffice: inspectOffice,
+    preflightCheckZip: preflightCheckZip,
+    preflightCheckBuffer: preflightCheckBuffer,
     listMedia: listMedia,
     exportMediaZip: exportMediaZip,
     PREVIEW_EXT: PREVIEW_EXT
