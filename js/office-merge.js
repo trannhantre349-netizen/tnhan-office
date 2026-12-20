@@ -222,6 +222,137 @@
     });
     return rows;
   }
-  root.OfficeMerge = { readWorkbookData: readWorkbookData, mergeExcel: mergeExcel, splitExcel: splitExcel, extractText: extractText, workbookText: workbookText, toCsv: csv, toJson: json, columnIndex: columnIndex,parseDelimited:parseDelimited,detectDelimiter:detectDelimiter,decodeDelimited:decodeDelimited,rowsToWorkbook:rowsToWorkbook, jsonToRows: jsonToRows };
+  function docxSlug(text, used) {
+    var s = String(text || '').toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+    if (!s) s = 'phan';
+    var base = s, n = 2;
+    while (used[s]) { s = base + '-' + n; n++; }
+    used[s] = true;
+    return s;
+  }
+
+  async function splitDocxSections(buffer, options) {
+    options = options || {};
+    var mode = options.mode === 'page' ? 'page' : (options.mode === 'h12' ? 'h12' : 'h1');
+    var maxLevel = mode === 'h12' ? 2 : 1;
+    var includeRendered = !!options.includeRendered;
+    var format = options.format === 'html' ? 'html' : 'md';
+    var zip = await root.JSZip.loadAsync(buffer);
+    var de = zip.file('word/document.xml');
+    if (!de) throw new Error('Không có nội dung Word.');
+    var doc = await de.async('string');
+    var pars = doc.match(/<w:p\b[\s\S]*?<\/w:p>/gi) || [];
+
+    function paraInfo(pxml) {
+      var style = (/<w:pStyle\b[^>]*w:val="([^"]+)"/i.exec(pxml) || [])[1] || '';
+      var level = 0;
+      var hm = /^Heading([1-6])$/i.exec(style);
+      if (hm) level = Number(hm[1]);
+      else if (/^Title$/i.test(style)) level = 1;
+      else {
+        var ol = /<w:outlineLvl\b[^>]*w:val="(\d)"/i.exec(pxml);
+        if (ol) level = Number(ol[1]) + 1;
+      }
+      var hasPageBreak = /<w:br\b[^>]*w:type="page"/i.test(pxml) ||
+        (includeRendered && /<w:lastRenderedPageBreak\b/i.test(pxml));
+      var isList = /<w:numPr\b/i.test(pxml);
+      var text = (pxml.match(/<w:t\b[^>]*>[\s\S]*?<\/w:t>/gi) || []).map(function (t) {
+        return xmlDecode(t.replace(/^<w:t\b[^>]*>|<\/w:t>$/gi, ''));
+      }).join('');
+      return { level: level, hasPageBreak: hasPageBreak, isList: isList, text: text };
+    }
+
+    var sections = [], current = null;
+    function ensureSection(title, level) {
+      if (!current) { current = { title: title || 'Mo dau', level: level || 1, blocks: [] }; sections.push(current); }
+      return current;
+    }
+    function flush() { current = null; }
+
+    for (var i = 0; i < pars.length; i++) {
+      var info = paraInfo(pars[i]);
+      var isHeading = info.level > 0 && info.level <= maxLevel && info.text.trim() !== '';
+      if (mode === 'page' && info.hasPageBreak) {
+        if (info.text.trim() !== '') ensureSection(current ? current.title : 'Mo dau', current ? current.level : 1).blocks.push({ level: 0, list: info.isList, text: info.text });
+        flush();
+        continue;
+      }
+      if (mode !== 'page' && isHeading) {
+        flush();
+        current = { title: info.text.trim(), level: info.level, blocks: [] };
+        sections.push(current);
+        continue;
+      }
+      var sec = ensureSection(current ? current.title : 'Mo dau', current ? current.level : 1);
+      if (info.text.trim() === '' && !info.isList) continue;
+      var blockLevel = info.level > 0 ? info.level : 0;
+      if (mode !== 'page' && info.level > maxLevel && info.level <= 6 && info.text.trim() !== '') blockLevel = info.level;
+      sec.blocks.push({ level: blockLevel, list: info.isList, text: info.text });
+    }
+    if (!sections.length) sections.push({ title: 'Noi dung', level: 1, blocks: [] });
+    // trang có ngắt trang nhưng không heading: đặt tên theo thứ tự
+    if (mode === 'page') sections.forEach(function (s, ix) { if (!s.title || s.title === 'Mo dau') s.title = 'Trang ' + (ix + 1); });
+
+    var used = {}, out = new root.JSZip();
+    var tocRows = [];
+    var fileExt = format;
+    function escHtml(s) { return xmlEscape(s); }
+    function renderBlocksMd(sec) {
+      var lines = ['# ' + sec.title, ''];
+      sec.blocks.forEach(function (b) {
+        var t = String(b.text || '').trim();
+        if (!t && !b.list) return;
+        if (b.level > 0) lines.push(new Array(Math.min(b.level, 6) + 1).join('#') + ' ' + t);
+        else if (b.list) lines.push('- ' + t);
+        else lines.push(t);
+        lines.push('');
+      });
+      return lines.join('\n');
+    }
+    function renderBlocksHtml(sec) {
+      var parts = [];
+      sec.blocks.forEach(function (b) {
+        var t = escHtml(String(b.text || '').trim());
+        if (!t && !b.list) return;
+        if (b.level > 0) parts.push('<h' + Math.min(b.level, 6) + '>' + t + '</h' + Math.min(b.level, 6) + '>');
+        else if (b.list) parts.push('<p class="li">- ' + t + '</p>');
+        else parts.push('<p>' + t + '</p>');
+      });
+      return parts.join('\n');
+    }
+    function renderFile(sec) {
+      if (format === 'html') {
+        return '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">' +
+          '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\';">' +
+          '<title>' + escHtml(sec.title) + '</title><style>' +
+          'body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.6;color:#1f2937}' +
+          'h1,h2,h3{line-height:1.3}p.li{margin:.2rem 0 .2rem 1.2rem}hr{border:none;border-top:1px solid #d1d5db;margin:1.5rem 0}' +
+          '@media print{body{margin:0;max-width:none}}</style></head><body>\n' +
+          '<h1>' + escHtml(sec.title) + '</h1>\n' + renderBlocksHtml(sec) + '\n</body></html>';
+      }
+      return renderBlocksMd(sec);
+    }
+
+    sections.forEach(function (sec, ix) {
+      var slug = docxSlug(sec.title, used);
+      var fname = String(ix + 1).padStart(2, '0') + '-' + slug + '.' + fileExt;
+      out.file(fname, renderFile(sec));
+      tocRows.push({ n: ix + 1, title: sec.title, file: fname });
+    });
+    var tocName = '00-muc-luc.' + fileExt;
+    if (format === 'html') {
+      var tocItems = tocRows.map(function (r) { return '<li><a href="' + escHtml(r.file) + '">' + escHtml(r.title) + '</a></li>'; }).join('\n');
+      out.file(tocName, '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">' +
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\';">' +
+        '<title>Muc luc</title><style>body{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.6}@media print{body{margin:0}}</style></head><body>\n<h1>Mục lục</h1>\n<ul>\n' + tocItems + '\n</ul>\n</body></html>');
+    } else {
+      out.file(tocName, '# Mục lục\n\n' + tocRows.map(function (r) { return '- [' + r.title + '](' + r.file + ')'; }).join('\n') + '\n');
+    }
+    var blob = await out.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+    return { blob: blob, count: sections.length, names: tocRows.map(function (r) { return r.file; }).concat([tocName]), format: format };
+  }
+
+  root.OfficeMerge = { readWorkbookData: readWorkbookData, mergeExcel: mergeExcel, splitExcel: splitExcel, extractText: extractText, workbookText: workbookText, toCsv: csv, toJson: json, columnIndex: columnIndex,parseDelimited:parseDelimited,detectDelimiter:detectDelimiter,decodeDelimited:decodeDelimited,rowsToWorkbook:rowsToWorkbook, jsonToRows: jsonToRows, splitDocxSections: splitDocxSections };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.OfficeMerge;
 })(typeof self !== 'undefined' ? self : globalThis);

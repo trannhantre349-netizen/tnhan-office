@@ -129,6 +129,16 @@
     inspectToMetadataBtn: document.getElementById('inspect-to-metadata-btn'),
     inspectToCompressBtn: document.getElementById('inspect-to-compress-btn'),
     inspectResetBtn: document.getElementById('inspect-reset-btn'),
+    inspectExtlinks: document.getElementById('inspect-extlinks'),
+    inspectExtlinksList: document.getElementById('inspect-extlinks-list'),
+    inspectExtlinksMore: document.getElementById('inspect-extlinks-more'),
+    inspectExtlinksMoreBtn: document.getElementById('inspect-extlinks-more-btn'),
+    inspectExtlinksCsv: document.getElementById('inspect-extlinks-csv'),
+    inspectStripOption: document.getElementById('inspect-strip-option'),
+    inspectStripExtlinks: document.getElementById('inspect-strip-extlinks'),
+    inspectExtlinksRun: document.getElementById('inspect-extlinks-run'),
+    inspectExtlinksError: document.getElementById('inspect-extlinks-error'),
+    inspectExtlinksResult: document.getElementById('inspect-extlinks-result'),
     mediaDropzone: document.getElementById('media-dropzone'),
     mediaFileInput: document.getElementById('media-file-input'),
     mediaError: document.getElementById('media-error'),
@@ -223,7 +233,7 @@
   });
   var diffState = { before: { file: null, buffer: null, seq: 0 }, after: { file: null, buffer: null, seq: 0 }, result: null, visibleCount: 300 };
   var mergeDom = {};
-  ['modeBtn','exportModeBtn','extractModeBtn','mergeView','exportView','extractView','files','queue','headerRow','sheetMode','sheetNameWrap','sheetName','sourceColumn','skipEmpty','error','warning','progress','run','cancel','reset','result','exportFile','exportFileName','exportError','sheets','selectAll','selectNone','delimiter','exportHeaderRow','exportCsv','exportJson','exportReset','extractFile','extractFileName','extractSheets','extractSelectAll','extractSelectNone','extractNotes','extractFormat','extractRun','extractSheetText','extractCancel','extractReset','extractProgress','extractError'].forEach(function (key) {
+  ['modeBtn','exportModeBtn','extractModeBtn','mergeView','exportView','extractView','files','queue','headerRow','sheetMode','sheetNameWrap','sheetName','sourceColumn','skipEmpty','error','warning','progress','run','cancel','reset','result','exportFile','exportFileName','exportError','sheets','selectAll','selectNone','delimiter','exportHeaderRow','exportCsv','exportJson','exportReset','extractFile','extractFileName','extractSheets','extractSelectAll','extractSelectNone','extractNotes','extractFormat','extractSplitWrap','extractSplitMode','extractSplitFormat','extractSplitRendered','extractRun','extractSheetText','extractCancel','extractReset','extractProgress','extractError'].forEach(function (key) {
     var id = 'merge-' + key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
     if (key.indexOf('export') === 0) id = key === 'exportModeBtn' ? 'export-mode-btn' : key.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
     if (key === 'extractModeBtn') id = 'extract-mode-btn';
@@ -313,7 +323,9 @@
     buffer: null,
     pendingFile: null,
     loaded: false,
-    busy: false
+    busy: false,
+    extlinks: null,
+    extPage: 0
   };
 
   var mediaState = {
@@ -1664,10 +1676,24 @@
     inspectState.pendingFile = null;
     inspectState.loaded = false;
     inspectState.busy = false;
+    inspectState.extlinks = null;
+    inspectState.extPage = 0;
     if (dom.inspectFileInput) dom.inspectFileInput.value = '';
     showInspectError('');
     show(dom.inspectToUnlockBtn, false);
     show(dom.inspectResult, false);
+    show(dom.inspectExtlinks, false);
+    if (dom.inspectExtlinksList) dom.inspectExtlinksList.textContent = '';
+    setText(dom.inspectExtlinksMore, '');
+    show(dom.inspectExtlinksMore, false);
+    show(dom.inspectExtlinksMoreBtn, false);
+    show(dom.inspectExtlinksCsv, false);
+    show(dom.inspectStripOption, false);
+    show(dom.inspectExtlinksRun, false);
+    setText(dom.inspectExtlinksError, ''); show(dom.inspectExtlinksError, false);
+    setText(dom.inspectExtlinksResult, ''); show(dom.inspectExtlinksResult, false);
+    if (dom.inspectStripExtlinks) dom.inspectStripExtlinks.checked = false;
+    if (dom.inspectExtlinksRun) dom.inspectExtlinksRun.disabled = true;
     if (dom.inspectGroups) dom.inspectGroups.textContent = '';
     if (dom.inspectTop) dom.inspectTop.textContent = '';
     if (dom.inspectSuggestions) dom.inspectSuggestions.textContent = '';
@@ -1716,6 +1742,85 @@
     show(dom.inspectResult, true);
   }
 
+  var INSPECT_EXT_PAGE = 200;
+
+  function inspectExtKindLabel(kind) {
+    return { externalLink: 'Liên kết ngoài', connection: 'Kết nối', queryTable: 'Bảng truy vấn', powerQuery: 'Power Query', formula: 'Công thức' }[kind] || kind;
+  }
+
+  function renderInspectExtlinks() {
+    var data = inspectState.extlinks;
+    if (!data || !data.rows.length) { show(dom.inspectExtlinks, false); return; }
+    show(dom.inspectExtlinks, true);
+    var page = inspectState.extPage || 0;
+    var start = page * INSPECT_EXT_PAGE;
+    var slice = data.rows.slice(start, start + INSPECT_EXT_PAGE);
+    dom.inspectExtlinksList.textContent = '';
+    slice.forEach(function (row) {
+      var p = document.createElement('p');
+      p.className = 'breakdown-item';
+      p.textContent = '[' + inspectExtKindLabel(row.kind) + '] ' + row.part + ' — ' + row.detail;
+      dom.inspectExtlinksList.appendChild(p);
+    });
+    var totalPages = Math.ceil(data.rows.length / INSPECT_EXT_PAGE);
+    var hasMore = start + INSPECT_EXT_PAGE < data.rows.length;
+    show(dom.inspectExtlinksMoreBtn, hasMore);
+    setText(dom.inspectExtlinksMore, data.rows.length > INSPECT_EXT_PAGE
+      ? 'Hiển thị ' + (start + slice.length) + '/' + data.rows.length + ' mục'
+      : data.rows.length + ' mục');
+    show(dom.inspectExtlinksMore, data.rows.length > INSPECT_EXT_PAGE);
+    show(dom.inspectExtlinksCsv, true);
+    show(dom.inspectStripOption, true);
+    show(dom.inspectExtlinksRun, true);
+    dom.inspectExtlinksRun.disabled = !dom.inspectStripExtlinks.checked || !inspectState.buffer;
+    setText(dom.inspectExtlinksError, ''); show(dom.inspectExtlinksError, false);
+    setText(dom.inspectExtlinksResult, ''); show(dom.inspectExtlinksResult, false);
+  }
+
+  function inspectExtlinksCsv() {
+    var data = inspectState.extlinks;
+    if (!data || !data.file) return;
+    var rows = [['Loai', 'Phan', 'Chi tiet']];
+    data.rows.forEach(function (r) { rows.push([inspectExtKindLabel(r.kind), r.part, r.detail]); });
+    var csv = '﻿' + rows.map(function (r) {
+      return r.map(function (v) { var s = String(v === undefined || v === null ? '' : v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',');
+    }).join('\r\n');
+    var base = U.sanitizeBaseName(data.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), base + '-lien-ket-ngoai.csv', 'csv');
+  }
+
+  async function inspectStripExtlinksRun() {
+    if (!inspectState.buffer || !inspectState.file || !Sanitize || !dom.inspectStripExtlinks.checked) return;
+    var ext = U.extensionOf(inspectState.file.name);
+    if (!/^(xlsx|xlsm)$/.test(ext)) {
+      setText(dom.inspectExtlinksError, 'Chỉ hỗ trợ gỡ liên kết ngoài trên .xlsx/.xlsm.');
+      show(dom.inspectExtlinksError, true);
+      return;
+    }
+    if (!window.confirm('Gỡ toàn bộ External Links, connections.xml và queryTables. Công thức [1]... có thể trả về #REF! hoặc chỉ còn giá trị cache, và workbook sẽ không còn cập nhật dữ liệu từ nguồn ngoài. Tiếp tục?')) return;
+    dom.inspectExtlinksRun.disabled = true;
+    try {
+      var result = await Sanitize.sanitizeOffice(inspectState.buffer, {
+        sourceExtension: ext,
+        removeExternalLinks: true,
+        removeConnections: true
+      });
+      var base = U.sanitizeBaseName(inspectState.file.name.replace(/\.[^.]+$/, ''), 'tai-lieu');
+      var outName = base + '-go-lien-ket-ngoai.' + result.extension;
+      downloadBlob(result.blob, outName, result.extension);
+      var issues = await preflightIssues(result.blob);
+      var pfText = issues && issues.length ? ' · Kiểm định: ' + issues.length + ' cảnh báo' : ' · Kiểm định: 0 lỗi XML';
+      setText(dom.inspectExtlinksResult, 'Đã xuất ' + outName + ' (' + result.changed.length + ' mục).' + pfText);
+      show(dom.inspectExtlinksResult, true);
+      setText(dom.inspectExtlinksError, ''); show(dom.inspectExtlinksError, false);
+    } catch (err) {
+      setText(dom.inspectExtlinksError, err && err.message || 'Không thể gỡ liên kết ngoài.');
+      show(dom.inspectExtlinksError, true);
+    } finally {
+      dom.inspectExtlinksRun.disabled = !dom.inspectStripExtlinks.checked;
+    }
+  }
+
   function runInspect(file, buffer) {
     inspectState.file = file;
     inspectState.buffer = buffer;
@@ -1728,6 +1833,17 @@
       inspectState.busy = false;
       inspectState.loaded = true;
       renderInspect(file, info);
+      inspectState.extlinks = null;
+      inspectState.extPage = 0;
+      show(dom.inspectExtlinks, false);
+      if (info.kind === 'excel' && Inspect.inspectExternalLinks) {
+        return Inspect.inspectExternalLinks(buffer).then(function (ext) {
+          ext.file = file;
+          inspectState.extlinks = ext;
+          inspectState.extPage = 0;
+          renderInspectExtlinks();
+        }).catch(function () { inspectState.extlinks = null; });
+      }
     }).catch(function (err) {
       inspectState.busy = false;
       var message = err && err.message ? err.message : 'Không soi được file này.';
@@ -1791,7 +1907,9 @@
     var total = mediaState.items.length;
     var chosen = selectedMediaPaths().length;
     if (dom.mediaDownloadZipBtn) dom.mediaDownloadZipBtn.disabled = chosen === 0;
-    setText(dom.mediaCount, total ? 'Đã chọn ' + chosen + '/' + total + ' ảnh' : '');
+    var totalBytes = 0;
+    mediaState.items.forEach(function (item) { totalBytes += item.size || 0; });
+    setText(dom.mediaCount, total ? 'Đã chọn ' + chosen + '/' + total + ' media · tổng ' + formatBytes(totalBytes) : '');
   }
 
   function resetMedia() {
@@ -1865,7 +1983,7 @@
 
       var meta = document.createElement('p');
       meta.className = 'media-meta';
-      meta.textContent = formatBytes(item.size) + ' · ' + item.path;
+      meta.textContent = formatBytes(item.size) + ' · ' + (item.ext || '?').toUpperCase() + ' · ' + item.path;
 
       body.appendChild(name);
       body.appendChild(meta);
@@ -1917,7 +2035,7 @@
 
     var base = mediaState.file ? String(mediaState.file.name).replace(/\.[A-Za-z0-9]+$/, '') : 'file';
     if (!base) base = 'file';
-    var zipName = base + '-anh-goc.zip';
+    var zipName = base + '-media.zip';
 
     Inspect.exportMediaZip(mediaState.items, paths).then(function (blob) {
       triggerDownload(blob, zipName);
@@ -3421,7 +3539,7 @@
     [mergeDom.error, mergeDom.warning, mergeDom.result, mergeDom.exportError].forEach(function (node) { setText(node, ''); show(node, false); });
     mergeDom.exportError.classList.remove('alert-ok'); mergeDom.exportError.classList.add('alert-error');
     mergeDom.exportCsv.disabled = true; mergeDom.exportJson.disabled = true; show(mergeDom.progress, false); show(mergeDom.cancel, false);
-    if(mergeDom.extractFile){mergeDom.extractFile.value='';mergeDom.extractFileName.textContent='Chưa chọn file.';mergeDom.extractSheets.textContent='';mergeDom.extractNotes.checked=false;mergeDom.extractFormat.value='md';mergeDom.extractProgress.value=0;show(mergeDom.extractProgress,false);show(mergeDom.extractCancel,false);show(mergeDom.extractError,false);setText(mergeDom.extractError,'');mergeDom.extractRun.disabled=true;mergeDom.extractSheetText.disabled=true;}
+    if(mergeDom.extractFile){mergeDom.extractFile.value='';mergeDom.extractFileName.textContent='Chưa chọn file.';mergeDom.extractSheets.textContent='';mergeDom.extractNotes.checked=false;mergeDom.extractFormat.value='md';show(mergeDom.extractSplitWrap,false);mergeDom.extractSplitMode.value='';mergeDom.extractSplitFormat.value='md';mergeDom.extractSplitRendered.checked=false;mergeDom.extractProgress.value=0;show(mergeDom.extractProgress,false);show(mergeDom.extractCancel,false);show(mergeDom.extractError,false);setText(mergeDom.extractError,'');mergeDom.extractRun.disabled=true;mergeDom.extractSheetText.disabled=true;}
     mergeState.jsonFileText=null;mergeState.jsonBook=null;mergeState.jsonCsvRows=null;mergeState.jsonItems=null;mergeState.jsonName='';
     if(jsonEls.file){jsonEls.file.value='';setText(jsonEls.fileName,'Chưa chọn file .json.');jsonEls.input.value='';jsonEls.srcFile.value='';setText(jsonEls.srcName,'Chưa chọn file.');jsonEls.sheet.textContent='';jsonEls.sheet.classList.add('is-hidden');jsonEls.preview.textContent='';jsonEls.export.disabled=true;jsonEls.direction.value='to-sheet';show(jsonEls.toSheetPane,true);show(jsonEls.toJsonPane,false);jsonSetError('');}
   }
@@ -3545,9 +3663,9 @@
     mergeDom.selectAll.addEventListener('click', function () { mergeDom.sheets.querySelectorAll('input[type="checkbox"]').forEach(function (input) { input.checked = true; }); });
     mergeDom.selectNone.addEventListener('click', function () { mergeDom.sheets.querySelectorAll('input[type="checkbox"]').forEach(function (input) { input.checked = false; }); });
     mergeDom.exportCsv.addEventListener('click', function () { mergeExport('csv'); }); mergeDom.exportJson.addEventListener('click', function () { mergeExport('json'); }); mergeDom.exportReset.addEventListener('click', mergeReset);
-    mergeDom.extractFile.addEventListener('change',async function(){var file=mergeDom.extractFile.files&&mergeDom.extractFile.files[0];mergeState.extractFile=file||null;mergeState.extractBuffer=null;mergeState.extractBook=null;mergeDom.extractSheets.textContent='';mergeDom.extractFileName.textContent=file?file.name:'Chưa chọn file.';mergeDom.extractRun.disabled=!file;mergeDom.extractSheetText.disabled=true;if(!file)return;try{var buf=await file.arrayBuffer();if(U.sniff(new Uint8Array(buf))==='ole2'){var cls=classifyOle2(buf);if(cls.kind==='encrypted'||cls.kind==='legacy'){routeOle2(buf);setTab('unlock');}throw new Error(cls.message);}mergeState.extractBuffer=buf;var ext=U.extensionOf(file.name);if(/^(xlsx|xlsm)$/.test(ext)){mergeState.extractBook=await Merge.readWorkbookData(buf);mergeDom.extractSheetText.disabled=false;mergeState.extractBook.sheets.forEach(function(sheet,i){var label=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='checkbox';input.checked=true;input.dataset.sheetIndex=String(i);span.textContent=sheet.name+' · '+sheet.rowCount+' dòng × '+sheet.columnCount+' cột';label.appendChild(input);label.appendChild(span);mergeDom.extractSheets.appendChild(label);});}else if(!/^(docx|docm|pptx|pptm)$/.test(ext))throw new Error('Chỉ hỗ trợ Excel, Word và PowerPoint OOXML.');}catch(err){setText(mergeDom.extractError,err.message||'Không đọc được file.');show(mergeDom.extractError,true);}});
+    mergeDom.extractFile.addEventListener('change',async function(){var file=mergeDom.extractFile.files&&mergeDom.extractFile.files[0];mergeState.extractFile=file||null;mergeState.extractBuffer=null;mergeState.extractBook=null;mergeDom.extractSheets.textContent='';mergeDom.extractFileName.textContent=file?file.name:'Chưa chọn file.';mergeDom.extractRun.disabled=!file;mergeDom.extractSheetText.disabled=true;if(!file)return;try{var buf=await file.arrayBuffer();if(U.sniff(new Uint8Array(buf))==='ole2'){var cls=classifyOle2(buf);if(cls.kind==='encrypted'||cls.kind==='legacy'){routeOle2(buf);setTab('unlock');}throw new Error(cls.message);}mergeState.extractBuffer=buf;var ext=U.extensionOf(file.name);if(/^(xlsx|xlsm)$/.test(ext)){mergeState.extractBook=await Merge.readWorkbookData(buf);mergeDom.extractSheetText.disabled=false;mergeState.extractBook.sheets.forEach(function(sheet,i){var label=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='checkbox';input.checked=true;input.dataset.sheetIndex=String(i);span.textContent=sheet.name+' · '+sheet.rowCount+' dòng × '+sheet.columnCount+' cột';label.appendChild(input);label.appendChild(span);mergeDom.extractSheets.appendChild(label);});}else if(!/^(docx|docm|pptx|pptm)$/.test(ext))throw new Error('Chỉ hỗ trợ Excel, Word và PowerPoint OOXML.');show(mergeDom.extractSplitWrap,/^(docx|docm)$/.test(ext));}catch(err){setText(mergeDom.extractError,err.message||'Không đọc được file.');show(mergeDom.extractError,true);}});
     mergeDom.extractSelectAll.addEventListener('click',function(){mergeDom.extractSheets.querySelectorAll('input').forEach(function(x){x.checked=true;});});mergeDom.extractSelectNone.addEventListener('click',function(){mergeDom.extractSheets.querySelectorAll('input').forEach(function(x){x.checked=false;});});
-    mergeDom.extractRun.addEventListener('click',async function(){var file=mergeState.extractFile,ext=file&&U.extensionOf(file.name);if(!file||!mergeState.extractBuffer)return;mergeState.controller=new AbortController();show(mergeDom.extractProgress,true);show(mergeDom.extractCancel,true);mergeDom.extractProgress.value=0;try{var base=U.sanitizeBaseName(file.name.replace(/\.[^.]+$/,''),'tai-lieu');if(/^(xlsx|xlsm)$/.test(ext)){var picks=Array.prototype.filter.call(mergeDom.extractSheets.querySelectorAll('input:checked'),function(){return true;}).map(function(x){return Number(x.dataset.sheetIndex);});if(!picks.length)throw new Error('Chọn ít nhất một sheet.');var result=await Merge.splitExcel(mergeState.extractBuffer,picks,mergeState.controller.signal,function(d,t){mergeDom.extractProgress.value=Math.round(d*100/t);});if(result.length===1)triggerDownload(result[0].blob,U.sanitizeBaseName(result[0].name,'sheet')+'.xlsx');else{var z=new JSZip(),used=Object.create(null);result.forEach(function(x){z.file(mergeUniqueName(x.name,'xlsx',used),x.blob);});triggerDownload(await z.generateAsync({type:'blob'}),base+'-tach-sheet.zip');}}else{var content=await Merge.extractText(mergeState.extractBuffer,ext,{markdown:mergeDom.extractFormat.value==='md',notes:mergeDom.extractNotes.checked});var suffix=mergeDom.extractFormat.value;triggerDownload(new Blob([content],{type:'text/plain;charset=utf-8'}),base+'.'+suffix);} }catch(err){if(err.name!=='AbortError'){setText(mergeDom.extractError,err.message||'Không thể xử lý file.');show(mergeDom.extractError,true);}}finally{mergeState.controller=null;show(mergeDom.extractProgress,false);show(mergeDom.extractCancel,false);}});
+    mergeDom.extractRun.addEventListener('click',async function(){var file=mergeState.extractFile,ext=file&&U.extensionOf(file.name);if(!file||!mergeState.extractBuffer)return;mergeState.controller=new AbortController();show(mergeDom.extractProgress,true);show(mergeDom.extractCancel,true);mergeDom.extractProgress.value=0;try{var base=U.sanitizeBaseName(file.name.replace(/\.[^.]+$/,''),'tai-lieu');if(/^(xlsx|xlsm)$/.test(ext)){var picks=Array.prototype.filter.call(mergeDom.extractSheets.querySelectorAll('input:checked'),function(){return true;}).map(function(x){return Number(x.dataset.sheetIndex);});if(!picks.length)throw new Error('Chọn ít nhất một sheet.');var result=await Merge.splitExcel(mergeState.extractBuffer,picks,mergeState.controller.signal,function(d,t){mergeDom.extractProgress.value=Math.round(d*100/t);});if(result.length===1)triggerDownload(result[0].blob,U.sanitizeBaseName(result[0].name,'sheet')+'.xlsx');else{var z=new JSZip(),used=Object.create(null);result.forEach(function(x){z.file(mergeUniqueName(x.name,'xlsx',used),x.blob);});triggerDownload(await z.generateAsync({type:'blob'}),base+'-tach-sheet.zip');}}else{var splitMode=mergeDom.extractSplitMode&&mergeDom.extractSplitMode.value;if(splitMode&&/^(docx|docm)$/.test(ext)){var sres=await Merge.splitDocxSections(mergeState.extractBuffer,{mode:splitMode==='page'?'page':splitMode,includeRendered:!!(mergeDom.extractSplitRendered&&mergeDom.extractSplitRendered.checked),format:mergeDom.extractSplitFormat?mergeDom.extractSplitFormat.value:'md'});triggerDownload(sres.blob,base+'-da-tach.zip');}else{var content=await Merge.extractText(mergeState.extractBuffer,ext,{markdown:mergeDom.extractFormat.value==='md',notes:mergeDom.extractNotes.checked});var suffix=mergeDom.extractFormat.value;triggerDownload(new Blob([content],{type:'text/plain;charset=utf-8'}),base+'.'+suffix);}} }catch(err){if(err.name!=='AbortError'){setText(mergeDom.extractError,err.message||'Không thể xử lý file.');show(mergeDom.extractError,true);}}finally{mergeState.controller=null;show(mergeDom.extractProgress,false);show(mergeDom.extractCancel,false);}});
     mergeDom.extractSheetText.addEventListener('click',function(){if(!mergeState.extractBook)return;var ids=Array.prototype.filter.call(mergeDom.extractSheets.querySelectorAll('input:checked'),function(){return true;}).map(function(x){return Number(x.dataset.sheetIndex);});if(!ids.length){setText(mergeDom.extractError,'Chọn ít nhất một sheet.');show(mergeDom.extractError,true);return;}var text=Merge.workbookText(mergeState.extractBook,ids,mergeDom.extractFormat.value==='md'),stem=U.sanitizeBaseName(mergeState.extractFile.name.replace(/\.[^.]+$/,''),'bang-tinh');triggerDownload(new Blob([text],{type:'text/plain;charset=utf-8'}),stem+'.'+mergeDom.extractFormat.value);});
     mergeDom.extractCancel.addEventListener('click',function(){if(mergeState.controller)mergeState.controller.abort();});mergeDom.extractReset.addEventListener('click',mergeReset);
   }
@@ -3931,6 +4049,15 @@
       setTab('unlock');
       if (file) handleFile(file);
     });
+    if (dom.inspectStripExtlinks) dom.inspectStripExtlinks.addEventListener('change', function () {
+      if (dom.inspectExtlinksRun) dom.inspectExtlinksRun.disabled = !dom.inspectStripExtlinks.checked || !inspectState.buffer;
+    });
+    if (dom.inspectExtlinksMoreBtn) dom.inspectExtlinksMoreBtn.addEventListener('click', function () {
+      inspectState.extPage = (inspectState.extPage || 0) + 1;
+      renderInspectExtlinks();
+    });
+    if (dom.inspectExtlinksCsv) dom.inspectExtlinksCsv.addEventListener('click', inspectExtlinksCsv);
+    if (dom.inspectExtlinksRun) dom.inspectExtlinksRun.addEventListener('click', inspectStripExtlinksRun);
     if (dom.mediaToUnlockBtn) dom.mediaToUnlockBtn.addEventListener('click', function () {
       var file = mediaState.pendingFile;
       setTab('unlock');

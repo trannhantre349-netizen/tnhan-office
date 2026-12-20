@@ -314,6 +314,26 @@
         <h3 class="sub-title">Gợi ý</h3>
         <ul id="inspect-suggestions" class="tips"></ul>
 
+        <section id="inspect-extlinks" class="is-hidden" aria-labelledby="inspect-extlinks-title">
+          <h3 id="inspect-extlinks-title" class="sub-title">Liên kết workbook ngoài &amp; Power Query</h3>
+          <p class="note">Phát hiện cục bộ: externalLinks, connections.xml, queryTables, DataMashup và công thức tham chiếu workbook ngoài dạng [1]... hoặc [TenFile.xlsx]...</p>
+          <div id="inspect-extlinks-list" class="breakdown" aria-live="polite"></div>
+          <p id="inspect-extlinks-more" class="note is-hidden"></p>
+          <div class="actions">
+            <button id="inspect-extlinks-csv" class="btn btn-ghost" type="button">Xuất CSV</button>
+            <button id="inspect-extlinks-more-btn" class="btn btn-ghost is-hidden" type="button">Xem thêm</button>
+          </div>
+          <label id="inspect-strip-option" class="option-label is-hidden">
+            <input id="inspect-strip-extlinks" type="checkbox">
+            <span class="option-text"><strong>Gỡ External Links &amp; Connections</strong> — tắt mặc định. Nên giữ bản sao gốc: sau khi gỡ, các công thức [1]... có thể trả về #REF! hoặc chỉ còn giá trị cache, và workbook sẽ không còn cập nhật dữ liệu từ nguồn ngoài.</span>
+          </label>
+          <div class="actions">
+            <button id="inspect-extlinks-run" class="btn btn-primary is-hidden" type="button" disabled>Gỡ liên kết ngoài &amp; tải file</button>
+          </div>
+          <p id="inspect-extlinks-error" class="alert alert-error is-hidden" role="alert"></p>
+          <p id="inspect-extlinks-result" class="alert alert-ok is-hidden" role="status"></p>
+        </section>
+
         <div class="actions">
           <button id="inspect-to-metadata-btn" class="btn btn-ghost" type="button">Xóa metadata file này</button>
           <button id="inspect-to-compress-btn" class="btn btn-ghost" type="button">Nén ảnh file này</button>
@@ -349,7 +369,7 @@
       <ul id="media-list" class="media-list"></ul>
 
       <div class="actions">
-        <button id="media-download-zip-btn" class="btn btn-primary" type="button" disabled>Tải ảnh đã chọn (.zip)</button>
+        <button id="media-download-zip-btn" class="btn btn-primary" type="button" disabled>Tải toàn bộ media (.zip)</button>
         <button id="media-reset-btn" class="btn btn-ghost" type="button">Làm mới</button>
       </div>
 
@@ -747,6 +767,7 @@
         <label class="btn btn-ghost" for="extract-file">Chọn file Excel / Word / PowerPoint</label><input id="extract-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.docx,.docm,.pptx,.pptm">
         <p id="extract-file-name" class="note">Chưa chọn file.</p><div id="extract-sheets" class="merge-sheets"></div><div class="actions"><button id="extract-select-all" class="btn btn-ghost" type="button">Chọn tất cả</button><button id="extract-select-none" class="btn btn-ghost" type="button">Bỏ chọn</button></div>
         <label class="option-label"><input id="extract-notes" type="checkbox"> Ghép Speaker Notes của PowerPoint</label><label>Định dạng văn bản <select id="extract-format"><option value="md">Markdown (.md)</option><option value="txt">Văn bản (.txt)</option></select></label>
+        <div id="extract-split-wrap" class="merge-options is-hidden"><label>Tách tài liệu Word <select id="extract-split-mode"><option value="">Không tách — trích toàn bộ</option><option value="h1">Theo Heading 1</option><option value="h12">Theo Heading 1 + 2</option><option value="page">Theo ngắt trang cứng</option></select></label><label>Định dạng tách <select id="extract-split-format"><option value="md">Markdown (.md)</option><option value="html">HTML (.html)</option></select></label><label class="option-label"><input id="extract-split-rendered" type="checkbox"> Tính cả lastRenderedPageBreak khi tách theo ngắt trang</label><p class="note">Tách nội dung văn bản sạch (heading, đoạn, danh sách, bảng đơn giản) để đọc/gửi nhanh; không giữ nguyên bố cục/style Word phức tạp. Xuất .zip gồm file đánh số + 00-muc-luc.</p></div>
         <div class="actions"><button id="extract-run" class="btn btn-primary" type="button" disabled>Tách sheet / Trích chữ</button><button id="extract-sheet-text" class="btn btn-ghost" type="button" disabled>Trích bảng Excel thành văn bản</button><button id="extract-cancel" class="btn btn-ghost is-hidden" type="button">Hủy</button><button id="extract-reset" class="btn btn-ghost" type="button">Làm mới</button></div><progress id="extract-progress" class="is-hidden" max="100" value="0"></progress><p id="extract-error" class="alert alert-error is-hidden" role="alert"></p>
       </section>
       <section id="json-view" class="is-hidden" aria-labelledby="merge-title">

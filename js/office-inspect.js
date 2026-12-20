@@ -452,9 +452,147 @@
     });
   }
 
+  /* -------------------- Liên kết workbook ngoài & Power Query ---------- */
+
+  function xmlDecodeText(s) {
+    return String(s || '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(Number(n)); })
+      .replace(/&#x([0-9a-f]+);/gi, function (_, n) { return String.fromCharCode(parseInt(n, 16)); })
+      .replace(/&amp;/g, '&');
+  }
+
+  function xmlAttr(tagText, name) {
+    var re = new RegExp('\\b' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i');
+    var m = re.exec(tagText);
+    return m ? xmlDecodeText(m[1] !== undefined ? m[1] : m[2]) : '';
+  }
+
+  function relTargetFor(zip, partPath) {
+    // partPath vd 'xl/externalLinks/externalLink1.xml' -> 'xl/externalLinks/_rels/externalLink1.xml.rels'
+    var slash = partPath.lastIndexOf('/');
+    var base = partPath.slice(0, slash + 1);
+    var file = partPath.slice(slash + 1);
+    var relsPath = base + '_rels/' + file + '.rels';
+    var entry = zip.file(relsPath);
+    return entry ? entry.async('string') : Promise.resolve('');
+  }
+
+  function parseExternalLinkTargets(relsXml) {
+    var targets = [];
+    var re = /<Relationship\b[^>]*>/g, tag;
+    while ((tag = re.exec(relsXml || '')) !== null) {
+      var t = xmlAttr(tag[0], 'Target');
+      if (t) targets.push(t);
+    }
+    return targets;
+  }
+
+  function truncate(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
+  async function inspectExternalLinks(arrayBuffer) {
+    var zip = await loadZip(arrayBuffer);
+    var names = Object.keys(zip.files);
+    var rows = [];
+    var hasPowerQuery = false;
+    var extLinkParts = [];
+
+    names.forEach(function (n) {
+      var lower = n.toLowerCase();
+      if (!zip.files[n].dir && /^xl\/externallinks\/externallink\d*\.xml$/i.test(lower)) extLinkParts.push(n);
+    });
+    extLinkParts.sort();
+
+    for (var i = 0; i < extLinkParts.length; i++) {
+      var part = extLinkParts[i];
+      var relsXml = await relTargetFor(zip, part);
+      var targets = parseExternalLinkTargets(relsXml);
+      var sheetCount = 0;
+      try {
+        var text = await zip.file(part).async('string');
+        sheetCount = countMatches(text, /<sheetName\b/gi);
+      } catch (_) { /* bỏ qua */ }
+      rows.push({
+        kind: 'externalLink',
+        part: part,
+        detail: 'Workbook ngoài: ' + truncate(targets.join(' ; ') || '(không đọc được .rels)', 160) + (sheetCount ? ' · ' + sheetCount + ' sheet' : '')
+      });
+    }
+
+    var connEntry = zip.file('xl/connections.xml');
+    if (connEntry) {
+      var connXml = await connEntry.async('string');
+      var mashup = /Microsoft\.Mashup\.OleDb|DataMashup/i.test(connXml);
+      if (mashup) hasPowerQuery = true;
+      var connRe = /<connection\b[^>]*>/gi, ct;
+      var connCount = 0;
+      while ((ct = connRe.exec(connXml)) !== null) {
+        connCount++;
+        var tag = ct[0];
+        var name = xmlAttr(tag, 'name') || xmlAttr(tag, 'id') || ('#' + connCount);
+        var type = xmlAttr(tag, 'type') || '';
+        var connStr = '';
+        var csRe = /<dbpr:connection\b[^>]*\bconnection="([^"]*)"/i;
+        var csm = csRe.exec(connXml);
+        if (csm) connStr = csm[1];
+        rows.push({ kind: 'connection', part: 'xl/connections.xml', detail: 'Kết nối "' + truncate(name, 60) + '"' + (type ? ' · ' + type : '') + (connStr ? ' · ' + truncate(xmlDecodeText(connStr), 80) : '') + (mashup ? ' · Power Query/Mashup' : '') });
+      }
+      if (!connCount) rows.push({ kind: 'connection', part: 'xl/connections.xml', detail: 'connections.xml tồn tại' + (mashup ? ' · Power Query/Mashup' : '') });
+    }
+
+    var qtParts = names.filter(function (n) { return !zip.files[n].dir && /^xl\/querytables\/querytable\d*\.xml$/i.test(n); }).sort();
+    for (var q = 0; q < qtParts.length; q++) {
+      var qName = '';
+      try {
+        var qText = await zip.file(qtParts[q]).async('string');
+        qName = xmlAttr((/<queryTable\b[^>]*>/i.exec(qText) || [''])[0], 'name') || '';
+      } catch (_) { /* bỏ qua */ }
+      rows.push({ kind: 'queryTable', part: qtParts[q], detail: 'Bảng truy vấn' + (qName ? ' "' + truncate(qName, 60) + '"' : '') });
+    }
+
+    var customParts = names.filter(function (n) { return !zip.files[n].dir && /^customxml\/item\d+\.xml$/i.test(n); });
+    var mashupParts = [];
+    for (var c = 0; c < customParts.length; c++) {
+      try {
+        var cText = await zip.file(customParts[c]).async('string');
+        if (/DataMashup/i.test(cText)) { hasPowerQuery = true; mashupParts.push(customParts[c]); }
+      } catch (_) { /* bỏ qua */ }
+    }
+    mashupParts.forEach(function (p) {
+      rows.push({ kind: 'powerQuery', part: p, detail: 'DataMashup (Power Query) trong customXml' });
+    });
+
+    // Công thức tham chiếu workbook ngoài [1]... hoặc [TenFile.xlsx]...
+    var sheetParts = names.filter(function (n) { return !zip.files[n].dir && /^xl\/worksheets\/.*\.xml$/i.test(n); }).sort();
+    var formulas = [];
+    var fRe = /<f\b[^>]*>([\s\S]*?)<\/f>/gi;
+    var extRefRe = /\[(?:\d+|[^\]\s]+\.(?:xlsx|xlsm|xls|csv|ods))\][^\s,;)]*/i;
+    for (var s = 0; s < sheetParts.length; s++) {
+      var sText;
+      try { sText = await zip.file(sheetParts[s]).async('string'); } catch (_) { continue; }
+      var fm;
+      while ((fm = fRe.exec(sText)) !== null) {
+        var formula = xmlDecodeText(fm[1]);
+        var em = extRefRe.exec(formula);
+        if (em) formulas.push({ part: sheetParts[s], detail: truncate(em[0], 120) + ' — ' + truncate(formula, 120) });
+        if (formulas.length >= 400) break;
+      }
+      if (formulas.length >= 400) break;
+    }
+
+    return {
+      rows: rows.concat(formulas),
+      hasExternalLinks: rows.some(function (r) { return r.kind === 'externalLink'; }) || names.some(function (n) { return /^xl\/externallinks\//i.test(n); }),
+      hasConnections: rows.some(function (r) { return r.kind === 'connection' || r.kind === 'queryTable'; }),
+      hasPowerQuery: hasPowerQuery || names.some(function (n) { return /^xl\/externallinks\//i.test(n) || /mashup/i.test(n); }),
+      formulaCount: formulas.length
+    };
+  }
+
   return {
     configure: configure,
     inspectOffice: inspectOffice,
+    inspectExternalLinks: inspectExternalLinks,
     preflightCheckZip: preflightCheckZip,
     preflightCheckBuffer: preflightCheckBuffer,
     listMedia: listMedia,

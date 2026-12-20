@@ -204,6 +204,38 @@ async function buildFixtures() {
     'xl/worksheets/sheet1.xml': XMLDECL + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
   };
   w('hidden-only.xlsx', await pack(hidOnly));
+
+  // 12) Excel external links + Power Query + công thức [1]...
+  const extXlsx = {
+    '[Content_Types].xml': XMLDECL + `<Types ${CT_NS}><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/externalLinks/externalLink1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/><Override PartName="/xl/connections.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/><Override PartName="/xl/queryTables/queryTable1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"/></Types>`,
+    '_rels/.rels': XMLDECL + `<Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': XMLDECL + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets><externalReferences><externalReference r:id="rIdExt"/></externalReferences></workbook>`,
+    'xl/_rels/workbook.xml.rels': XMLDECL + `<Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rIdExt" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink" Target="externalLinks/externalLink1.xml"/><Relationship Id="rIdConn" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections" Target="connections.xml"/></Relationships>`,
+    'xl/externalLinks/externalLink1.xml': XMLDECL + `<externalBook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetNames><sheetName val="Sheet1"/></sheetNames><sheetDataSet><sheetData sheetId="0"><row r="1"><cell r="A1"><v>10</v></cell></row></sheetData></sheetDataSet></externalBook>`,
+    'xl/externalLinks/_rels/externalLink1.xml.rels': XMLDECL + `<Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath" Target="file:///D:/Data/Book1.xlsx" TargetMode="External"/></Relationships>`,
+    'xl/connections.xml': XMLDECL + `<connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><connection id="1" name="Query - Book1" type="5" refreshOnLoad="1"><dbpr:connection xmlns:dbpr="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray" connection="Provider=Microsoft.Mashup.OleDb;Data Source=$Workbook$"/></connection></connections>`,
+    'xl/queryTables/queryTable1.xml': XMLDECL + `<queryTable xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="Table1" connectionId="1"/>`,
+    'customXml/item1.xml': XMLDECL + `<DataMashup Part="1" xmlns="http://schemas.microsoft.com/office/2006/metadata/customXsd"><Version>1</Version></DataMashup>`,
+    'xl/worksheets/sheet1.xml': XMLDECL + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><f>[1]Sheet1!A1*2</f><v>20</v></c></row></sheetData></worksheet>`
+  };
+  w('ext-test.xlsx', await pack(extXlsx));
+
+  // 13) docx có 2 ảnh media giả lập
+  const mediaDoc = docxFiles(wDoc(`<w:p>${wRun(wT('Tai lieu co anh'))}</w:p>`));
+  mediaDoc['word/media/image1.png'] = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4, 5]);
+  mediaDoc['word/media/image2.jpeg'] = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 9, 9, 9, 9, 9, 9]);
+  w('media-test.docx', await pack(mediaDoc));
+
+  // 14) docx tách: 2 Heading1 (1 chứa <script>) + Heading2 outlineLvl + ngắt trang
+  const splitParas = [
+    `<w:p>${wRun(wT('Doan mo dau'))}</w:p>`,
+    `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${wRun(wT('Phan Mot <script>alert(1)</script>'))}</w:p>`,
+    `<w:p>${wRun(wT('Noi dung phan mot'))}</w:p>`,
+    `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${wRun(wT('Phan Hai'))}</w:p>`,
+    `<w:p>${wRun(wT('Truoc ngat'))}${wRun('<w:br w:type="page"/>')}${wRun(wT('Sau ngat trang'))}</w:p>`,
+    `<w:p><w:pPr><w:outlineLvl w:val="1"/></w:pPr>${wRun(wT('Tieu muc phu'))}</w:p>`
+  ].join('');
+  w('split-test.docx', await pack(docxFiles(wDoc(splitParas))));
 }
 
 // ---------- CDP ----------
@@ -704,6 +736,76 @@ async function main() {
       rep('CSV → JSON nội dung khớp dòng', Array.isArray(j) && j.length === 2 && j[0]['ghi chu'] === 'x' && /a; "b"/.test(j[0]['ten'] || ''), JSON.stringify(j).slice(0, 200));
     }
 
+    // ===== 9b. External links & Power Query (tab Inspect) =====
+    wipeDl();
+    await setTab('inspect');
+    await setFiles('#inspect-file-input', [path.join(FIX, 'ext-test.xlsx')]);
+    await waitFor(async () => await shown('#inspect-extlinks'), 15000);
+    const extList = await ev(`(function(){var e=document.getElementById('inspect-extlinks-list');return e?e.textContent:''})()`);
+    rep('Inspect: phát hiện externalLink + target file:///', /Liên kết ngoài/.test(extList) && extList.indexOf('file:///D:/Data/Book1.xlsx') >= 0, extList.slice(0, 300));
+    rep('Inspect: phát hiện connections + Power Query + queryTable + công thức [1]', /Kết nối/.test(extList) && /Power Query/.test(extList) && /Bảng truy vấn/.test(extList) && /\[1\]Sheet1!A1/.test(extList), extList.slice(0, 400));
+    await click('#inspect-extlinks-csv');
+    const extCsv = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /lien-ket-ngoai\.csv$/.test(x)); return n || null; }, 10000);
+    rep('Inspect: tải CSV liên kết ngoài', !!extCsv, extCsv);
+    if (extCsv) {
+      const buf = fs.readFileSync(path.join(DL, extCsv));
+      rep('CSV BOM EF BB BF + nội dung', buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF && buf.toString('utf8').indexOf('file:///D:/Data/Book1.xlsx') >= 0, '');
+    }
+    await check('#inspect-strip-extlinks');
+    await click('#inspect-extlinks-run');
+    const extDl = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /-go-lien-ket-ngoai\.xlsx$/.test(x)); return n || null; }, 20000);
+    rep('Inspect: tải file -go-lien-ket-ngoai.xlsx', !!extDl, extDl);
+    if (extDl) {
+      const z = await JSZip.loadAsync(fs.readFileSync(path.join(DL, extDl)));
+      const names = Object.keys(z.files).filter((n) => !z.files[n].dir);
+      rep('Gỡ sạch: không còn externalLinks/connections/queryTables', !names.some((n) => /externalLinks\/|connections\.xml$|queryTables\//.test(n)), names.filter((n) => /external|connection|query/i.test(n)).join(','));
+      const wb = await z.file('xl/workbook.xml').async('string');
+      const wrels = await z.file('xl/_rels/workbook.xml.rels').async('string');
+      rep('Gỡ sạch: workbook.xml + rels không còn tham chiếu', wb.indexOf('externalReference') < 0 && wrels.indexOf('externalLink') < 0 && wrels.indexOf('connections') < 0, '');
+      rep('Gỡ sạch: sheet1.xml công thức [1] còn nguyên (giá trị cache)', (await z.file('xl/worksheets/sheet1.xml').async('string')).indexOf('[1]Sheet1!A1') >= 0, '');
+      const pfBuf = fs.readFileSync(path.join(DL, extDl));
+      const pfRes = await ev(`(async function(){var bin=atob(${JSON.stringify(pfBuf.toString('base64'))});var u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);var r=await OfficeInspect.preflightCheckBuffer(u.buffer);return {pe:r.parseErrors,w:r.warnings};})()`);
+      rep('Gỡ sạch: preflightCheckZip 0 parse error', pfRes && (pfRes.pe || []).length === 0, JSON.stringify(pfRes).slice(0, 200));
+    }
+
+    // ===== 9c. Trích xuất media → zip (tab Media) =====
+    wipeDl();
+    await setTab('media');
+    await setFiles('#media-file-input', [path.join(FIX, 'media-test.docx')]);
+    await waitFor(async () => (await ev(`document.querySelectorAll('#media-list .media-item').length`)) === 2, 15000);
+    const mediaMeta = await ev(`(function(){var e=document.querySelector('#media-list .media-meta');return e?e.textContent:''})()`);
+    rep('Media: liệt kê 2 ảnh kèm ext + dung lượng', /PNG|JPG|JPEG/.test(mediaMeta) && /B|KB/.test(mediaMeta), mediaMeta);
+    await click('#media-download-zip-btn');
+    const mediaDl = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /-media\.zip$/.test(x)); return n || null; }, 10000);
+    rep('Media: tải media-test-media.zip', !!mediaDl, mediaDl);
+    if (mediaDl) {
+      const z = await JSZip.loadAsync(fs.readFileSync(path.join(DL, mediaDl)));
+      const n1 = await z.file('image1.png').async('nodebuffer');
+      const n2 = await z.file('image2.jpeg').async('nodebuffer');
+      rep('Media zip: đủ 2 file khớp byte', n1 && n1.length === 13 && n1[0] === 0x89 && n2 && n2[0] === 0xFF && n2[1] === 0xD8, Object.keys(z.files).join(','));
+    }
+
+    // ===== 9d. Tách docx theo Heading → zip HTML (tab Gộp & Xuất dữ liệu) =====
+    wipeDl();
+    await setTab('merge');
+    await click('#extract-mode-btn');
+    await setFiles('#extract-file', [path.join(FIX, 'split-test.docx')]);
+    await waitFor(async () => await shown('#extract-split-wrap'), 15000);
+    await ev(`(function(){var m=document.getElementById('extract-split-mode');m.value='h1';m.dispatchEvent(new Event('change',{bubbles:true}));var f=document.getElementById('extract-split-format');f.value='html';f.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await click('#extract-run');
+    const splitDl = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /-da-tach\.zip$/.test(x)); return n || null; }, 20000);
+    rep('Tách docx: tải split-test-da-tach.zip', !!splitDl, splitDl);
+    if (splitDl) {
+      const z = await JSZip.loadAsync(fs.readFileSync(path.join(DL, splitDl)));
+      const names = Object.keys(z.files).filter((n) => !z.files[n].dir).sort();
+      rep('Tách docx: 3 phần + mục lục (00-muc-luc.html)', names.length === 4 && names[0] === '00-muc-luc.html' && names.slice(1).every((n) => /^\d{2}-.+\.html$/.test(n)), names.join(','));
+      const hName = names.find((n) => n.indexOf('phan-mot') >= 0) || names[1];
+      const h1 = await z.file(hName).async('string');
+      rep('Tách docx HTML: CSP chặt + escape <script> + @media print', /default-src 'none'; style-src 'unsafe-inline';/.test(h1) && h1.indexOf('&lt;script&gt;alert(1)&lt;/script&gt;') >= 0 && h1.indexOf('<script>alert') < 0 && /@media print/.test(h1), hName);
+      const toc = await z.file('00-muc-luc.html').async('string');
+      rep('Tách docx: mục lục link tới các phần', (toc.match(/href="\d{2}-/g) || []).length === 3, '');
+    }
+
     // ===== 10. preflightCheckZip =====
     const pf = await ev(`(async function(){
       var out={};
@@ -730,9 +832,9 @@ async function main() {
     rep('preflight: .rels target mồ côi bị bắt', (pf.rels.warnings || []).some((x) => /missing\.xml/.test(x)), JSON.stringify(pf.rels.warnings).slice(0, 300));
     rep('preflight: file sạch 0 cảnh báo', (pf.clean.warnings || []).length === 0 && (pf.clean.parseErrors || []).length === 0, JSON.stringify(pf.clean).slice(0, 300));
 
-    // ===== 11. Runtime: cache v17 + mobile + 0 lỗi =====
-    const cachesInfo = await ev(`(async function(){var k=await caches.keys();var o={keys:k};if(k.indexOf('tnhan-office-v17')>=0){var c=await caches.open('tnhan-office-v17');o.count=(await c.keys()).length;o.hasBatch=(await c.keys()).some(function(r){return r.url.indexOf('office-batch.js')>=0});o.hasTests=(await c.keys()).some(function(r){return r.url.indexOf('/tests/')>=0});}return o})()`);
-    rep('SW cache tnhan-office-v17 đủ 21 asset, có office-batch.js, không tests/', cachesInfo.keys && cachesInfo.keys.indexOf('tnhan-office-v17') >= 0 && cachesInfo.count === 21 && cachesInfo.hasBatch && !cachesInfo.hasTests, JSON.stringify(cachesInfo));
+    // ===== 11. Runtime: cache v18 + mobile + 0 lỗi =====
+    const cachesInfo = await ev(`(async function(){var k=await caches.keys();var o={keys:k};if(k.indexOf('tnhan-office-v18')>=0){var c=await caches.open('tnhan-office-v18');o.count=(await c.keys()).length;o.hasBatch=(await c.keys()).some(function(r){return r.url.indexOf('office-batch.js')>=0});o.hasTests=(await c.keys()).some(function(r){return r.url.indexOf('/tests/')>=0});}return o})()`);
+    rep('SW cache tnhan-office-v18 đủ 21 asset, có office-batch.js, không tests/', cachesInfo.keys && cachesInfo.keys.indexOf('tnhan-office-v18') >= 0 && cachesInfo.count === 21 && cachesInfo.hasBatch && !cachesInfo.hasTests, JSON.stringify(cachesInfo));
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     const widths = [];
     const tabIds = ['unlock', 'inspect', 'media', 'metadata', 'compress', 'vn', 'repair', 'sanitize', 'diff', 'merge', 'batch'];
