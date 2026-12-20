@@ -536,6 +536,9 @@
         <label class="option-label"><input id="repair-remove-print-area" type="checkbox"> Bao gồm cả _xlnm.Print_Area trong mục dọn tên lỗi</label>
         <label class="option-label"><input id="repair-dedupe-styles" type="checkbox"> Gộp style trùng lặp trong styles.xml (hữu ích khi Excel phình style hoặc báo quá nhiều định dạng)</label>
         <label class="option-label"><input id="repair-unhide" type="checkbox"> Hiện hàng/cột ẩn và gỡ bộ lọc kẹt</label>
+        <label class="option-label"><input id="repair-del-hidden-sheets" type="checkbox"> Xóa hẳn sheet đang ẩn (hidden / veryHidden)</label>
+        <label class="option-label"><input id="repair-del-hidden-rows" type="checkbox"> Xóa hẳn dòng đang ẩn (hidden="1")</label>
+        <p class="note">Xóa hẳn dữ liệu ẩn có thể làm công thức tham chiếu đến sheet/ô đó trả về #REF! — nên giữ bản sao gốc.</p>
         <label class="option-label"><input id="repair-clean-cf" type="checkbox"> Dọn Conditional Formatting trùng lặp / lỗi #REF!</label>
         <label class="option-label"><input class="repair-option-nested" id="repair-delete-cf" type="checkbox"> Xóa toàn bộ Conditional Formatting</label>
         <label class="option-label"><input id="repair-clean-dv" type="checkbox"> Dọn Data Validation trùng lặp / lỗi #REF!</label>
@@ -646,6 +649,14 @@
           </div>
           <button id="sanitize-wm-run" class="btn btn-ghost" type="button">Đóng dấu Watermark và tải file</button>
         </section>
+        <section id="sanitize-comments-group" class="sanitize-group is-hidden"><h3 class="sub-title">Trích bình luận &amp; lịch sử sửa</h3>
+          <p class="note">Đọc Comments và Track Changes (Thêm/Xóa) từ Word, Excel, PowerPoint — xuất bảng, CSV hoặc Markdown.</p>
+          <div class="actions"><button id="sanitize-extract-comments" class="btn btn-ghost" type="button">Trích bình luận &amp; lịch sử sửa</button></div>
+          <p id="sanitize-comments-summary" class="note is-hidden"></p>
+          <div id="sanitize-comments-wrap" class="diff-table-wrap is-hidden"><table class="diff-table" id="sanitize-comments-table"><thead><tr><th>Loại</th><th>Tác giả</th><th>Ngày</th><th>Vị trí</th><th>Nội dung</th></tr></thead><tbody id="sanitize-comments-tbody"></tbody></table></div>
+          <div id="sanitize-comments-pager" class="actions is-hidden"><button id="sanitize-comments-prev" class="btn btn-ghost" type="button">Trang trước</button><span id="sanitize-comments-page-info" class="note"></span><button id="sanitize-comments-next" class="btn btn-ghost" type="button">Trang sau</button></div>
+          <div id="sanitize-comments-actions" class="actions is-hidden"><button id="sanitize-comments-csv" class="btn btn-ghost" type="button">Xuất .csv</button><button id="sanitize-comments-md" class="btn btn-ghost" type="button">Xuất .md</button></div>
+        </section>
       </div>
       <div class="actions"><button id="sanitize-run" class="btn btn-primary" type="button" disabled>Dọn mục đã chọn và tải file</button><button id="sanitize-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
       <p id="sanitize-result" class="alert alert-ok is-hidden" role="status"></p>
@@ -701,6 +712,7 @@
         <button id="export-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">Xuất CSV / JSON</button>
         <button id="extract-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">Tách Excel &amp; Trích chữ</button>
         <button id="csv-repair-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">Cứu CSV → Excel</button>
+        <button id="json-mode-btn" class="mode-btn" type="button" role="tab" aria-selected="false">JSON ↔ CSV / Excel</button>
       </div>
       <section id="csv-repair-view" class="is-hidden" aria-labelledby="merge-title"><label class="btn btn-ghost" for="csv-repair-file">Chọn CSV / TSV / TXT</label><input id="csv-repair-file" class="visually-hidden" type="file" accept=".csv,.tsv,.txt"><p id="csv-repair-name" class="note">Chưa chọn file.</p><div class="merge-options"><label>Bảng mã <select id="csv-repair-encoding"><option value="auto">Tự động</option><option value="utf-8">UTF-8</option><option value="utf-16le">UTF-16LE</option><option value="utf-16be">UTF-16BE</option><option value="windows-1258">Windows-1258</option><option value="windows-1252">Windows-1252</option></select></label><label>Dấu phân tách <select id="csv-repair-delimiter"><option value="auto">Tự động</option><option value=",">Phẩy (,)</option><option value=";">Chấm phẩy (;)</option><option value="\t">Tab</option><option value="|">Gạch đứng (|)</option></select></label></div><div id="csv-repair-preview" class="breakdown"></div><div class="actions"><label>CSV đầu ra <select id="csv-repair-out-delimiter"><option value=",">Phẩy (,)</option><option value=";">Chấm phẩy (;)</option></select></label><button id="csv-repair-export-csv" class="btn btn-primary" type="button" disabled>Xuất .csv</button><button id="csv-repair-export-xlsx" class="btn btn-primary" type="button" disabled>Xuất .xlsx</button></div><p id="csv-repair-error" class="alert alert-error is-hidden" role="alert"></p></section>
       <section id="merge-view" aria-labelledby="merge-title">
@@ -737,6 +749,23 @@
         <label class="option-label"><input id="extract-notes" type="checkbox"> Ghép Speaker Notes của PowerPoint</label><label>Định dạng văn bản <select id="extract-format"><option value="md">Markdown (.md)</option><option value="txt">Văn bản (.txt)</option></select></label>
         <div class="actions"><button id="extract-run" class="btn btn-primary" type="button" disabled>Tách sheet / Trích chữ</button><button id="extract-sheet-text" class="btn btn-ghost" type="button" disabled>Trích bảng Excel thành văn bản</button><button id="extract-cancel" class="btn btn-ghost is-hidden" type="button">Hủy</button><button id="extract-reset" class="btn btn-ghost" type="button">Làm mới</button></div><progress id="extract-progress" class="is-hidden" max="100" value="0"></progress><p id="extract-error" class="alert alert-error is-hidden" role="alert"></p>
       </section>
+      <section id="json-view" class="is-hidden" aria-labelledby="merge-title">
+        <div class="merge-options"><label>Chiều xử lý <select id="json-direction"><option value="to-sheet">JSON → XLSX / CSV</option><option value="to-json">XLSX / CSV → JSON</option></select></label></div>
+        <div id="json-to-sheet-pane">
+          <div class="actions"><label class="btn btn-ghost" for="json-file">Nạp file .json</label><input id="json-file" class="visually-hidden" type="file" accept=".json,application/json"></div>
+          <p id="json-file-name" class="note">Chưa chọn file .json.</p>
+          <textarea id="json-input" class="recovery-textarea" rows="7" spellcheck="false" placeholder="Hoặc dán JSON tại đây (mảng object hoặc object bọc mảng 1 cấp)"></textarea>
+          <div class="actions"><button id="json-to-xlsx" class="btn btn-primary" type="button">Xuất .xlsx</button><button id="json-to-csv" class="btn btn-primary" type="button">Xuất .csv</button></div>
+        </div>
+        <div id="json-to-json-pane" class="is-hidden">
+          <div class="actions"><label class="btn btn-ghost" for="json-src-file">Chọn .xlsx / .csv</label><input id="json-src-file" class="visually-hidden" type="file" accept=".xlsx,.xlsm,.csv,.tsv,.txt"></div>
+          <p id="json-src-name" class="note">Chưa chọn file.</p>
+          <select id="json-sheet" class="output-name-input is-hidden"></select>
+          <div id="json-preview" class="breakdown"></div>
+          <div class="actions"><button id="json-export" class="btn btn-primary" type="button" disabled>Tải .json</button></div>
+        </div>
+        <p id="json-error" class="alert alert-error is-hidden" role="alert"></p>
+      </section>
     </section>
   </div>
 
@@ -765,6 +794,7 @@
         <label class="option-label"><input id="batch-case" type="checkbox"> Phân biệt hoa/thường</label>
         <label class="option-label"><input id="batch-whole" type="checkbox"> Khớp nguyên từ</label>
         <label class="option-label"><input id="batch-include-extra" type="checkbox"> Bao gồm header/footer Word &amp; Speaker Notes PPT</label>
+        <label class="option-label"><input id="batch-include-rels" type="checkbox"> Bao gồm liên kết ngoài (.rels: UNC, URL, hyperlink)</label>
         <p class="note">Mặc định không thay thế bên trong công thức &lt;f&gt; của Excel. Sửa sharedStrings áp dụng cho mọi ô dùng chung chuỗi đó.</p>
       </section>
 
@@ -788,6 +818,7 @@
         <button id="batch-download-zip" class="btn btn-primary is-hidden" type="button">Tải file đã thay (.zip)</button>
         <button id="batch-download-csv" class="btn btn-ghost is-hidden" type="button">Tải log-thay-the.csv</button>
         <button id="batch-download-audit-csv" class="btn btn-ghost is-hidden" type="button">Tải kiem-toan-office.csv</button>
+        <button id="batch-download-audit-html" class="btn btn-ghost is-hidden" type="button">Xuất báo cáo HTML (in PDF)</button>
       </div>
     </section>
   </div>

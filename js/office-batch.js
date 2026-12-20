@@ -35,6 +35,8 @@
       .replace(/&amp;/g, '&');
   }
   function encodeXmlText(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function encodeXmlAttr(s) { return encodeXmlText(s).replace(/"/g, '&quot;').replace(/'/g, '&apos;'); }
+  var REL_EXTERNAL_TARGET_RE = /^(?:\\\\|https?:\/\/|ftp:\/\/|file:\/\/\/)/i;
   function extOf(name) { var m = /\.([A-Za-z0-9]+)$/.exec(name || ''); return m ? m[1].toLowerCase() : ''; }
   function baseName(name) {
     if (root.OfficeUnlock && root.OfficeUnlock.sanitizeBaseName) return root.OfficeUnlock.sanitizeBaseName(name.replace(/\.[^.]+$/, ''), 'file');
@@ -194,6 +196,52 @@
     return { xml: out, changed: anyChanged, count: total };
   }
 
+  function applyPairsPlain(text, pairs, opts) {
+    var matches = [];
+    for (var pi = 0; pi < pairs.length; pi++) findPairMatches(text, pairs[pi].find, pairs[pi].replace, pi, opts, matches);
+    if (!matches.length) return { text: text, count: 0 };
+    matches.sort(function (a, b) { return a.start - b.start || a.end - b.end || a.pair - b.pair; });
+    var kept = [], lastEnd = -1;
+    for (var i = 0; i < matches.length; i++) {
+      if (matches[i].start >= lastEnd) { kept.push(matches[i]); lastEnd = matches[i].end; }
+    }
+    var out = text;
+    for (var r = kept.length - 1; r >= 0; r--) out = out.slice(0, kept[r].start) + kept[r].rep + out.slice(kept[r].end);
+    return { text: out, count: kept.length };
+  }
+
+  function isExternalRelationship(tag, decodedTarget) {
+    if (/\bTargetMode\s*=\s*(["'])External\1/i.test(tag)) return true;
+    return REL_EXTERNAL_TARGET_RE.test(decodedTarget || '');
+  }
+
+  async function processRelsTargets(zip, fileNames, pairs, ropts) {
+    var relFiles = fileNames.filter(function (n) { return /\.rels$/i.test(n); });
+    var links = 0, touched = [];
+    for (var ri = 0; ri < relFiles.length; ri++) {
+      var path = relFiles[ri], xml = await read(zip, path);
+      if (!xml) continue;
+      var fileLinks = 0;
+      var next = xml.replace(/<Relationship\b[^>]*\/?>/gi, function (tag) {
+        var tm = /\bTarget\s*=\s*(["'])([\s\S]*?)\1/i.exec(tag);
+        if (!tm) return tag;
+        var decoded = decodeXmlEntities(tm[2]);
+        if (!isExternalRelationship(tag, decoded)) return tag;
+        var res = applyPairsPlain(decoded, pairs, { caseSensitive: !!ropts.caseSensitive, wholeWord: false });
+        if (!res.count) return tag;
+        fileLinks++;
+        return tag.replace(tm[0], 'Target="' + encodeXmlAttr(res.text) + '"');
+      });
+      if (fileLinks) {
+        if (parserErrors(next).length) throw new Error('XML .rels lỗi sau khi thay liên kết: ' + path);
+        zip.file(path, next);
+        links += fileLinks;
+        touched.push(path + ' (' + fileLinks + ')');
+      }
+    }
+    return { changed: links > 0, links: links, touched: touched };
+  }
+
   function processXmlTargets(zip, targets, pairs, opts, onReplace) {
     var changed = [], count = 0, touched = [];
     return Promise.all(targets.map(async function (tg) {
@@ -252,11 +300,13 @@
     else throw new Error('Định dạng không hỗ trợ: ' + ext);
     var perPair = pairs.map(function () { return 0; });
     var res = await processXmlTargets(zip, targets, pairs, ropts, function (pi) { perPair[pi]++; });
+    var relsRes = { changed: false, links: 0, touched: [] };
+    if (opts.includeRels) relsRes = await processRelsTargets(zip, fileNames, pairs, ropts);
     var warnings = [];
     if (fileNames.some(function (n) { return /^_xmlsignatures\//i.test(n); })) {
       warnings.push('File có chữ ký số — thay thế có thể làm mất hiệu lực chữ ký gốc.');
     }
-    if (!res.changed.length) return { changed: false, count: 0, blob: null, warnings: warnings, perPair: perPair };
+    if (!res.changed.length && !relsRes.changed) return { changed: false, count: 0, relsCount: 0, blob: null, warnings: warnings, perPair: perPair };
     var xmlErrors = [];
     var allXml = fileNames.filter(function (n) { return /\.(xml|rels)$/i.test(n); });
     for (var xi = 0; xi < allXml.length; xi++) {
@@ -265,7 +315,7 @@
     }
     if (xmlErrors.length) throw new Error('Một số XML bị lỗi sau thay thế: ' + xmlErrors.join(', '));
     var blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
-    return { changed: true, count: res.count, blob: blob, warnings: warnings, perPair: perPair, touched: res.touched };
+    return { changed: true, count: res.count, relsCount: relsRes.links, blob: blob, warnings: warnings, perPair: perPair, touched: res.touched.concat(relsRes.touched) };
   }
 
   /* ---------------- Audit ---------------- */
@@ -363,7 +413,7 @@
             results.push({ name: f.name, ok: false, error: cls.note });
           } else {
             var r = await findReplaceOffice(f.buffer, ext, options);
-            results.push({ name: f.name, ok: true, changed: r.changed, count: r.count, blob: r.blob, ext: ext, warnings: r.warnings || [], perPair: r.perPair || [] });
+            results.push({ name: f.name, ok: true, changed: r.changed, count: r.count, relsCount: r.relsCount || 0, blob: r.blob, ext: ext, warnings: r.warnings || [], perPair: r.perPair || [] });
           }
         } catch (e) {
           results.push({ name: f.name, ok: false, error: (e && e.message) || 'Lỗi không xác định.' });

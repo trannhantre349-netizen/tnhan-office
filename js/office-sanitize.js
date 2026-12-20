@@ -882,7 +882,93 @@
     return lines.join('\n');
   }
 
-  var api = { inspectSanitizeTargets: inspectSanitizeTargets, sanitizeOffice: sanitizeOffice, extractSpeakerNotes: extractSpeakerNotes, scanPii: scanPii, redactPii: redactPii, addWordWatermark: addWordWatermark, inspectPptxCleanup: inspectPptxCleanup, cleanPptxSlides: cleanPptxSlides };
+  function xmlAttr(tag, name) {
+    var m = new RegExp('\\b' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*=\\s*(["\'])([\\s\\S]*?)\\1', 'i').exec(tag || '');
+    return m ? decodeXmlEntities(m[2]) : '';
+  }
+  function joinTagText(xml, tagName) {
+    var re = new RegExp('<(?:\\w+:)?' + tagName + '\\b[^>]*>([\\s\\S]*?)</(?:\\w+:)?' + tagName + '\\s*>', 'gi'), out = [], m;
+    while ((m = re.exec(xml))) out.push(decodeXmlEntities(m[1]));
+    return out.join('');
+  }
+  function elementBlocks(xml, tagName) {
+    var re = new RegExp('<(?:\\w+:)?' + tagName + '\\b[^>]*>[\\s\\S]*?</(?:\\w+:)?' + tagName + '\\s*>', 'gi'), out = [], m;
+    while ((m = re.exec(xml))) out.push(m[0]);
+    return out;
+  }
+
+  async function extractCommentsTrack(arrayBuffer) {
+    var zip = await getZip(arrayBuffer), fileNames = names(zip), items = [];
+    function push(kind, author, date, location, text) {
+      var clean = String(text || '').replace(/\s+/g, ' ').trim();
+      if (clean) items.push({ kind: kind, author: String(author || ''), date: String(date || ''), location: String(location || ''), text: clean });
+    }
+    // Word: comments*.xml + track changes trong document.xml
+    var wordCommentFiles = fileNames.filter(function (n) { return /^word\/comments[^/]*\.xml$/i.test(n); });
+    for (var ci = 0; ci < wordCommentFiles.length; ci++) {
+      var cx = await read(zip, wordCommentFiles[ci]);
+      elementBlocks(cx, 'comment').forEach(function (block, ix) {
+        var open = block.slice(0, block.indexOf('>') + 1);
+        push('Bình luận', xmlAttr(open, 'w:author') || xmlAttr(open, 'author'), xmlAttr(open, 'w:date') || xmlAttr(open, 'date'), 'Bình luận #' + (xmlAttr(open, 'w:id') || xmlAttr(open, 'id') || ix + 1), joinTagText(block, 't'));
+      });
+    }
+    var wordDocs = fileNames.filter(function (n) { return /^word\/(?:document|header[^/]*|footer[^/]*|footnotes|endnotes)\.xml$/i.test(n); });
+    for (var wi = 0; wi < wordDocs.length; wi++) {
+      var wx = await read(zip, wordDocs[wi]);
+      var locBase = wordDocs[wi].replace(/^word\//i, '');
+      elementBlocks(wx, 'ins').forEach(function (block, ix) {
+        var open = block.slice(0, block.indexOf('>') + 1);
+        push('Track: Thêm', xmlAttr(open, 'w:author') || xmlAttr(open, 'author'), xmlAttr(open, 'w:date') || xmlAttr(open, 'date'), locBase + ' #' + (xmlAttr(open, 'w:id') || xmlAttr(open, 'id') || ix + 1), joinTagText(block, 't'));
+      });
+      elementBlocks(wx, 'del').forEach(function (block, ix) {
+        var open = block.slice(0, block.indexOf('>') + 1);
+        push('Track: Xóa', xmlAttr(open, 'w:author') || xmlAttr(open, 'author'), xmlAttr(open, 'w:date') || xmlAttr(open, 'date'), locBase + ' #' + (xmlAttr(open, 'w:id') || xmlAttr(open, 'id') || ix + 1), joinTagText(block, 'delText'));
+      });
+    }
+    // Excel: comments*.xml + threadedComments
+    var xlCommentFiles = fileNames.filter(function (n) { return /^xl\/comments[^/]*\.xml$/i.test(n); });
+    for (var ei = 0; ei < xlCommentFiles.length; ei++) {
+      var ex = await read(zip, xlCommentFiles[ei]);
+      elementBlocks(ex, 'comment').forEach(function (block) {
+        var open = block.slice(0, block.indexOf('>') + 1);
+        push('Bình luận', xmlAttr(open, 'author'), '', xmlAttr(open, 'ref') || xlCommentFiles[ei].replace(/^xl\//i, ''), joinTagText(block, 't'));
+      });
+    }
+    var personNames = Object.create(null);
+    var personXml = await read(zip, 'xl/persons/person.xml');
+    if (personXml) {
+      var pRe = /<(?:\w+:)?person\b[^>]*>/gi, pm;
+      while ((pm = pRe.exec(personXml))) personNames[xmlAttr(pm[0], 'id')] = xmlAttr(pm[0], 'displayName') || xmlAttr(pm[0], 'name');
+    }
+    var tcFiles = fileNames.filter(function (n) { return /^xl\/threadedComments\/threadedComment[^/]*\.xml$/i.test(n); });
+    for (var ti = 0; ti < tcFiles.length; ti++) {
+      var tx = await read(zip, tcFiles[ti]);
+      elementBlocks(tx, 'threadedComment').forEach(function (block) {
+        var open = block.slice(0, block.indexOf('>') + 1);
+        var pid = xmlAttr(open, 'personId');
+        push('Bình luận luồng', personNames[pid] || (pid ? 'Người ' + pid : ''), xmlAttr(open, 'dT'), xmlAttr(open, 'ref') || tcFiles[ti].replace(/^xl\//i, ''), joinTagText(block, 't'));
+      });
+    }
+    // PowerPoint: comments/commentN.xml + commentAuthors.xml
+    var pptAuthors = Object.create(null);
+    var authorXml = await read(zip, 'ppt/commentAuthors.xml');
+    if (authorXml) {
+      var aRe = /<(?:\w+:)?cmAuthor\b[^>]*>/gi, am;
+      while ((am = aRe.exec(authorXml))) pptAuthors[xmlAttr(am[0], 'id')] = xmlAttr(am[0], 'name');
+    }
+    var pptCommentFiles = fileNames.filter(function (n) { return /^ppt\/comments\/comment\d+\.xml$/i.test(n); });
+    for (var pi = 0; pi < pptCommentFiles.length; pi++) {
+      var px = await read(zip, pptCommentFiles[pi]);
+      var slideNo = (pptCommentFiles[pi].match(/comment(\d+)\.xml$/i) || [])[1] || '';
+      elementBlocks(px, 'cm').forEach(function (block) {
+        var open = block.slice(0, block.indexOf('>') + 1);
+        push('Bình luận slide', pptAuthors[xmlAttr(open, 'authorId')] || '', xmlAttr(open, 'dt'), 'Slide ' + slideNo, joinTagText(block, 't'));
+      });
+    }
+    return { items: items, total: items.length };
+  }
+
+  var api = { inspectSanitizeTargets: inspectSanitizeTargets, sanitizeOffice: sanitizeOffice, extractSpeakerNotes: extractSpeakerNotes, scanPii: scanPii, redactPii: redactPii, addWordWatermark: addWordWatermark, inspectPptxCleanup: inspectPptxCleanup, cleanPptxSlides: cleanPptxSlides, extractCommentsTrack: extractCommentsTrack };
   root.OfficeSanitize = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 }(typeof self !== 'undefined' ? self : globalThis));

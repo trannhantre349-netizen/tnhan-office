@@ -192,6 +192,36 @@
     }
   }
   async function rowsToWorkbook(rows) { var xml=sheetXml(rows),zip=new root.JSZip(),types='<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',rels='<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',wb='<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Du lieu" sheetId="1" r:id="rId1"/></sheets></workbook>',wr='<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',styles='<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>';[types,rels,wb,wr,styles,xml].forEach(parseXml);zip.file('[Content_Types].xml',types);zip.file('_rels/.rels',rels);zip.file('xl/workbook.xml',wb);zip.file('xl/_rels/workbook.xml.rels',wr);zip.file('xl/styles.xml',styles);zip.file('xl/worksheets/sheet1.xml',xml);return zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}); }
-  root.OfficeMerge = { readWorkbookData: readWorkbookData, mergeExcel: mergeExcel, splitExcel: splitExcel, extractText: extractText, workbookText: workbookText, toCsv: csv, toJson: json, columnIndex: columnIndex,parseDelimited:parseDelimited,detectDelimiter:detectDelimiter,decodeDelimited:decodeDelimited,rowsToWorkbook:rowsToWorkbook };
+  function flattenJsonValue(value, prefix, out, depth) {
+    if (value === null || value === undefined) { out[prefix] = ''; return; }
+    if (depth > 4 || typeof value !== 'object') { out[prefix] = value; return; }
+    if (Array.isArray(value)) { out[prefix] = value.map(function (v) { return v && typeof v === 'object' ? JSON.stringify(v) : v; }).join('; '); return; }
+    var keys = Object.keys(value);
+    if (!keys.length) { out[prefix] = ''; return; }
+    keys.forEach(function (k) { flattenJsonValue(value[k], prefix ? prefix + '.' + k : k, out, depth + 1); });
+  }
+  function jsonToRows(data) {
+    var arr = null;
+    if (Array.isArray(data)) arr = data;
+    else if (data && typeof data === 'object') {
+      var keys = Object.keys(data);
+      for (var i = 0; i < keys.length; i++) if (Array.isArray(data[keys[i]])) { arr = data[keys[i]]; break; }
+      if (!arr) arr = [data];
+    }
+    if (!arr || !arr.length) throw new Error('JSON không chứa mảng dữ liệu để chuyển.');
+    var items = arr.map(function (it) { return it && typeof it === 'object' && !Array.isArray(it) ? it : { value: it }; });
+    var headers = [], seen = Object.create(null);
+    items.forEach(function (it) {
+      var flat = {}; flattenJsonValue(it, '', flat, 0);
+      Object.keys(flat).forEach(function (k) { if (!seen[k]) { seen[k] = 1; headers.push(k); } });
+    });
+    var rows = [headers];
+    items.forEach(function (it) {
+      var flat = {}; flattenJsonValue(it, '', flat, 0);
+      rows.push(headers.map(function (h) { return flat[h] === undefined ? '' : flat[h]; }));
+    });
+    return rows;
+  }
+  root.OfficeMerge = { readWorkbookData: readWorkbookData, mergeExcel: mergeExcel, splitExcel: splitExcel, extractText: extractText, workbookText: workbookText, toCsv: csv, toJson: json, columnIndex: columnIndex,parseDelimited:parseDelimited,detectDelimiter:detectDelimiter,decodeDelimited:decodeDelimited,rowsToWorkbook:rowsToWorkbook, jsonToRows: jsonToRows };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.OfficeMerge;
 })(typeof self !== 'undefined' ? self : globalThis);

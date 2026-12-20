@@ -157,12 +157,53 @@ async function buildFixtures() {
   w('aud1.xlsm', await pack(audXlsm));
   const audDoc = docxFiles(wDoc(`<w:p><w:ins w:id="1" w:author="Tac gia A"><w:r>${wT('da sua')}</w:r></w:ins></w:p>`));
   audDoc['_xmlsignatures/origin.sigs'] = '<SignaturePackage/>';
-  audDoc['docProps/core.xml'] = XMLDECL + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>Tac gia A</dc:creator><cp:lastModifiedBy>Nguoi sua B</cp:lastModifiedBy></cp:coreProperties>`;
+  audDoc['docProps/core.xml'] = XMLDECL + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>&lt;script&gt;alert(1)&lt;/script&gt;</dc:creator><cp:lastModifiedBy>A&amp;B'Co</cp:lastModifiedBy></cp:coreProperties>`;
   audDoc['[Content_Types].xml'] = audDoc['[Content_Types].xml'].replace('</Types>', '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>');
   w('aud2.docx', await pack(audDoc));
 
   // 8) CSV rescue (UTF-8 BOM; trường chứa ; và nháy kép được quote chuẩn)
   fs.writeFileSync(path.join(FIX, 'csv-test.csv'), String.fromCharCode(0xFEFF) + ['ten;ghi chu', '"a; ""b""";x', '10;y'].join(String.fromCharCode(13, 10)));
+
+  // 9) .rels external targets: UNC + http (TargetMode External / prefix) + internal + &amp;
+  const relsDoc = docxFiles(wDoc(`<w:p>${wRun(wT('Noi dung thuong'))}</w:p>`));
+  relsDoc['word/_rels/document.xml.rels'] = XMLDECL + `<Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="\\\\192.168.1.10\\share\\bao-cao.xlsx?a=1&amp;b=2" TargetMode="External"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="http://192.168.1.10/share/tai-lieu" TargetMode="External"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>`;
+  w('rels-test.docx', await pack(relsDoc));
+
+  // 10) Comments + Track Changes: docx (comments.xml + w:ins/w:del) và xlsx (comments1.xml)
+  const cmDoc = docxFiles(wDoc(
+    `<w:p><w:ins w:id="1" w:author="Tac gia A" w:date="2024-05-01T08:00:00Z"><w:r>${wT('doan da them')}</w:r></w:ins><w:del w:id="2" w:author="Tac gia B" w:date="2024-05-01T09:00:00Z"><w:r><w:delText>doan da xoa</w:delText></w:r></w:del></w:p>`
+  ));
+  cmDoc['word/comments.xml'] = XMLDECL + `<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:comment w:id="0" w:author="Nguyen Van A" w:date="2024-05-02T10:00:00Z"><w:p><w:r><w:t>Binh luan mau</w:t></w:r></w:p></w:comment></w:comments>`;
+  cmDoc['[Content_Types].xml'] = cmDoc['[Content_Types].xml'].replace('</Types>', '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/></Types>');
+  w('cm-test.docx', await pack(cmDoc));
+  const cmXlsx = {
+    '[Content_Types].xml': XMLDECL + `<Types ${CT_NS}><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/></Types>`,
+    '_rels/.rels': XMLDECL + `<Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': XMLDECL + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/comments1.xml': XMLDECL + `<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>Alice</author></authors><commentList><comment ref="A1" author="Alice"><text><r><t>Chu thich o A1</t></r></text></comment></commentList></comments>`
+  };
+  w('cm-test.xlsx', await pack(cmXlsx));
+
+  // 11) Excel 2 sheet (1 hidden) + definedName localSheetId + calcChain + dòng ẩn (1 trong vùng merge)
+  const hidXlsx = {
+    '[Content_Types].xml': XMLDECL + `<Types ${CT_NS}><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/></Types>`,
+    '_rels/.rels': XMLDECL + `<Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': XMLDECL + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="HienThi" sheetId="1" r:id="rId1"/><sheet name="An" sheetId="2" state="hidden" r:id="rId2"/></sheets><definedNames><definedName name="AnName" localSheetId="1">An!$A$1</definedName><definedName name="GlobalName">HienThi!$A$1</definedName><definedName name="KeepLocal" localSheetId="0">HienThi!$B$2</definedName></definedNames></workbook>`,
+    'xl/_rels/workbook.xml.rels': XMLDECL + `<Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/></Relationships>`,
+    'xl/calcChain.xml': XMLDECL + `<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="A1" i="1"/></calcChain>`,
+    'xl/worksheets/sheet1.xml': XMLDECL + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:D4"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="2" hidden="1"><c r="A2"><v>2</v></c></row><row r="3" hidden="1"><c r="A3"><v>3</v></c></row><row r="4"><c r="A4"><v>4</v></c></row></sheetData><mergeCells count="1"><mergeCell ref="B3:D4"/></mergeCells></worksheet>`,
+    'xl/worksheets/sheet2.xml': XMLDECL + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>9</v></c></row></sheetData></worksheet>`
+  };
+  w('hidden-test.xlsx', await pack(hidXlsx));
+  // chỉ còn 1 sheet veryHidden → phải từ chối xóa
+  const hidOnly = {
+    '[Content_Types].xml': XMLDECL + `<Types ${CT_NS}><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+    '_rels/.rels': XMLDECL + `<Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': XMLDECL + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="An" sheetId="1" state="veryHidden" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': XMLDECL + `<Relationships ${RELS_NS}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': XMLDECL + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
+  };
+  w('hidden-only.xlsx', await pack(hidOnly));
 }
 
 // ---------- CDP ----------
@@ -298,6 +339,7 @@ async function main() {
         rep('Repair xóa CF/DV lỗi #REF!', sh.indexOf('conditionalFormatting') < 0 && sh.indexOf('#REF!') < 0, sh.slice(0, 200));
         const b1 = (/<c r="B1"[\s\S]*?<\/c>/.exec(sh) || [''])[0];
         rep('Repair chốt formula (kể cả shared) sang giá trị tĩnh', b1.indexOf('<f') < 0 && b1.indexOf('<v>4</v>') >= 0 && !/<f[\s/>]/.test(sh), b1.slice(0, 120));
+        rep('Repair cleanDV: còn 1 dataValidation hợp lệ, count="1" đóng đúng >', /<dataValidations count="1">/.test(sh) && (sh.match(/<dataValidation\b/g) || []).length === 1 && sh.indexOf('#REF!') < 0, (/<dataValidations[^>]*>/.exec(sh) || ['none'])[0]);
       }
     }
 
@@ -470,6 +512,14 @@ async function main() {
       const buf = fs.readFileSync(path.join(DL, audCsv));
       rep('audit CSV BOM + macro/chữ ký', buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF && /Có/.test(buf.toString('utf8')), '');
     }
+    // audit HTML report: CSP + escape <script> trong tác giả + @media print
+    await click('#batch-download-audit-html');
+    const audHtml = await waitFor(() => dlExists('bao-cao-kiem-toan.html') ? 'bao-cao-kiem-toan.html' : null, 10000);
+    rep('Batch audit tải bao-cao-kiem-toan.html', !!audHtml, audHtml);
+    if (audHtml) {
+      const h = fs.readFileSync(path.join(DL, audHtml), 'utf8');
+      rep('Audit HTML: CSP meta + escape <script> + @media print', /http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';"/.test(h) && h.indexOf('&lt;script&gt;alert(1)&lt;/script&gt;') >= 0 && h.indexOf('<script>alert') < 0 && /@media print/.test(h) && h.indexOf('A&amp;B') >= 0, '');
+    }
 
     // ===== 9. Hủy / Reset =====
     await ev(`(function(){var b=document.getElementById('batch-reset');if(b)b.click();return true})()`);
@@ -488,6 +538,171 @@ async function main() {
     await waitFor(async () => !(await shown('#batch-progress')), 15000);
     rep('Batch hủy: progress ẩn', !(await shown('#batch-progress')));
     rep('Batch 0 unhandledrejection', (await ev('window.__ures.length')) === 0, await ev('JSON.stringify(window.__ures.slice(0,3))'));
+
+    // ===== 9b. Batch .rels: đổi UNC/URL ngoài, giữ nguyên target nội bộ =====
+    wipeDl();
+    await ev(`document.getElementById('batch-clear-all').click()`);
+    await sleep(200);
+    await setFiles('#batch-files', [path.join(FIX, 'rels-test.docx')]);
+    await sleep(400);
+    await ev(`(function(){var rows=document.querySelectorAll('#batch-pairs .batch-pair');if(rows[0]){rows[0].querySelector('.batch-find').value='192.168.1.10';rows[0].querySelector('.batch-replace').value='fileserver';rows[0].dispatchEvent(new Event('input',{bubbles:true}));}return true})()`);
+    await uncheck('#batch-whole');
+    await check('#batch-include-rels');
+    await sleep(200);
+    await click('#batch-run');
+    const relsDl = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /-da-thay\.docx$/.test(x)); return n || null; }, 30000);
+    rep('Batch .rels tải file đã thay', !!relsDl, relsDl);
+    if (relsDl) {
+      const z = await JSZip.loadAsync(fs.readFileSync(path.join(DL, relsDl)));
+      const rels = await z.file('word/_rels/document.xml.rels').async('string');
+      rep('Batch .rels: UNC+http đổi sang fileserver, &amp; giữ chuẩn, Id + target nội bộ nguyên',
+        rels.indexOf('\\\\fileserver\\share') >= 0 && rels.indexOf('http://fileserver/share/tai-lieu') >= 0 &&
+        rels.indexOf('a=1&amp;b=2') >= 0 && rels.indexOf('Id="rId1"') >= 0 && rels.indexOf('Target="media/image1.png"') >= 0 &&
+        rels.indexOf('192.168.1.10') < 0, rels.slice(0, 400));
+    }
+    const relsLog = await waitFor(() => dlExists('log-thay-the.csv') ? 'log-thay-the.csv' : null, 10000);
+    if (relsLog) {
+      const t = fs.readFileSync(path.join(DL, relsLog), 'utf8');
+      rep('Batch log CSV cột Liên kết .rels đổi = 2', /rels-test\.docx,Đã thay,0,2/.test(t), t.split('\n').slice(0, 3).join(' | '));
+    }
+    await uncheck('#batch-include-rels');
+
+    // ===== 9c. Sanitize: trích Comments + Track Changes (docx + xlsx) =====
+    wipeDl();
+    await setTab('sanitize');
+    await setFiles('#sanitize-file', [path.join(FIX, 'cm-test.docx')]);
+    await waitName('#sanitize-file-name', 'cm-test.docx');
+    await sleep(400);
+    await click('#sanitize-extract-comments');
+    await waitFor(async () => (await text('#sanitize-comments-summary')).indexOf('Tìm thấy') >= 0, 15000);
+    const cmSum = await text('#sanitize-comments-summary');
+    rep('Comments docx: tìm thấy >=3 mục (comment+ins+del)', /Tìm thấy [3-9]/.test(cmSum), cmSum);
+    const cmBody = await ev(`document.getElementById('sanitize-comments-tbody').textContent`);
+    rep('Comments docx bảng có Bình luận/Thêm/Xóa + nội dung', cmBody.indexOf('Bình luận') >= 0 && cmBody.indexOf('Track: Thêm') >= 0 && cmBody.indexOf('Track: Xóa') >= 0 && cmBody.indexOf('Binh luan mau') >= 0 && cmBody.indexOf('doan da them') >= 0 && cmBody.indexOf('doan da xoa') >= 0, cmBody.slice(0, 200));
+    await click('#sanitize-comments-csv');
+    const cmCsv = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /-binh-luan\.csv$/.test(x)); return n || null; }, 10000);
+    rep('Comments tải .csv BOM', !!cmCsv, cmCsv);
+    if (cmCsv) {
+      const b = fs.readFileSync(path.join(DL, cmCsv));
+      rep('Comments CSV BOM EF BB BF + đủ cột', b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF && b.toString('utf8').indexOf('Binh luan mau') >= 0 && b.toString('utf8').indexOf('Track: Xóa') >= 0, '');
+    }
+    await click('#sanitize-comments-md');
+    const cmMd = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /-binh-luan\.md$/.test(x)); return n || null; }, 10000);
+    rep('Comments tải .md', !!cmMd, cmMd);
+    if (cmMd) {
+      const m = fs.readFileSync(path.join(DL, cmMd), 'utf8');
+      rep('Comments MD bảng markdown + escape |', m.indexOf('| Bình luận |') >= 0 && m.indexOf('doan da xoa') >= 0, m.slice(0, 200));
+    }
+    // xlsx comments
+    wipeDl();
+    await setFiles('#sanitize-file', [path.join(FIX, 'cm-test.xlsx')]);
+    await waitName('#sanitize-file-name', 'cm-test.xlsx');
+    await sleep(400);
+    await click('#sanitize-extract-comments');
+    await waitFor(async () => (await text('#sanitize-comments-summary')).indexOf('Tìm thấy') >= 0, 15000);
+    const cmXSum = await text('#sanitize-comments-summary');
+    const cmXBody = await ev(`document.getElementById('sanitize-comments-tbody').textContent`);
+    rep('Comments xlsx: comment A1 Alice', /Tìm thấy [1-9]/.test(cmXSum) && cmXBody.indexOf('Chu thich o A1') >= 0 && cmXBody.indexOf('Alice') >= 0, cmXSum + ' || ' + cmXBody.slice(0, 150));
+
+    // ===== 9d. Repair: xóa sheet ẩn + dòng ẩn =====
+    wipeDl();
+    await setTab('repair');
+    await ev(`document.getElementById('repair-sub-bloat-btn').click()`);
+    await sleep(300);
+    await ev(`document.getElementById('repair-bloat-reset').click()`);
+    await sleep(300);
+    await setFiles('#repair-bloat-file', [path.join(FIX, 'hidden-test.xlsx')]);
+    await waitName('#repair-bloat-file-name', 'hidden-test.xlsx');
+    await sleep(600);
+    await check('#repair-del-hidden-sheets'); await check('#repair-del-hidden-rows');
+    await click('#repair-bloat-analyze');
+    await waitFor(async () => (await ev(`document.getElementById('repair-bloat-report').textContent`)).indexOf('Xóa phần ẩn') >= 0, 30000);
+    rep('Repair xóa ẩn: pipeline xong', await shown('#repair-bloat-download'), await text('#repair-bloat-error'));
+    {
+      const repNote = await ev(`document.getElementById('repair-bloat-report').textContent`);
+      rep('Repair báo số sheet/dòng đã xóa', /Xóa phần ẩn: 1 sheet, 1 dòng/.test(repNote) && /bỏ qua 1/.test(repNote), repNote.slice(0, 300));
+      wipeDl(); await click('#repair-bloat-download');
+      const hdDl = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /-xoa-an\.xlsx$/.test(x)); return n || null; }, 10000);
+      rep('Repair tải -xoa-an.xlsx', !!hdDl, hdDl);
+      if (hdDl) {
+        const z = await JSZip.loadAsync(fs.readFileSync(path.join(DL, hdDl)));
+        const names = Object.keys(z.files);
+        const wb = await z.file('xl/workbook.xml').async('string');
+        const rels = await z.file('xl/_rels/workbook.xml.rels').async('string');
+        const types = await z.file('[Content_Types].xml').async('string');
+        const sh1 = await z.file('xl/worksheets/sheet1.xml').async('string');
+        rep('Xóa sheet ẩn: sheet2 + rel + Override + definedName localSheetId=1 đi, sheet1 + localSheetId=0 + GlobalName giữ',
+          names.indexOf('xl/worksheets/sheet2.xml') < 0 && wb.indexOf('state="hidden"') < 0 && wb.indexOf('HienThi') >= 0 &&
+          rels.indexOf('sheet2.xml') < 0 && types.indexOf('sheet2.xml') < 0 &&
+          wb.indexOf('AnName') < 0 && wb.indexOf('GlobalName') >= 0 && wb.indexOf('localSheetId="0"') >= 0 &&
+          names.indexOf('xl/calcChain.xml') < 0 && rels.indexOf('calcChain') < 0 && types.indexOf('calcChain') < 0, '');
+        rep('Xóa dòng ẩn: row2 mất, row3 trong merge giữ, preflight sạch',
+          !/<row r="2"/.test(sh1) && /<row r="3" hidden="1"/.test(sh1) && /<row r="4"/.test(sh1), sh1.slice(0, 300));
+        const hdB64 = fs.readFileSync(path.join(DL, hdDl)).toString('base64');
+        const pfHd = await ev(`(async function(){var bin=atob(${JSON.stringify(hdB64)});var u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return OfficeInspect.preflightCheckBuffer(u.buffer);})()`).catch(() => null);
+        rep('preflightCheckZip trên file -xoa-an: 0 lỗi/0 cảnh báo', pfHd && (pfHd.parseErrors || []).length === 0 && (pfHd.warnings || []).length === 0, pfHd ? JSON.stringify(pfHd).slice(0, 250) : 'eval-fail');
+      }
+    }
+    // trường hợp chỉ còn 1 sheet veryHidden → từ chối xóa
+    wipeDl();
+    await ev(`document.getElementById('repair-bloat-reset').click()`);
+    await sleep(300);
+    await setFiles('#repair-bloat-file', [path.join(FIX, 'hidden-only.xlsx')]);
+    await waitName('#repair-bloat-file-name', 'hidden-only.xlsx');
+    await sleep(600);
+    await check('#repair-del-hidden-sheets');
+    await click('#repair-bloat-analyze');
+    await waitFor(async () => (await ev(`document.getElementById('repair-bloat-report').textContent`)).indexOf('Xóa phần ẩn') >= 0, 30000);
+    {
+      const note2 = await ev(`document.getElementById('repair-bloat-report').textContent`);
+      rep('Repair từ chối xóa sheet ẩn cuối (còn 0 sheet hiện)', /Bỏ qua xóa sheet ẩn/.test(note2), note2.slice(0, 300));
+      wipeDl(); await click('#repair-bloat-download');
+      const hoDl = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /hidden-only.*\.xlsx$/.test(x)); return n || null; }, 10000);
+      if (hoDl) {
+        const z = await JSZip.loadAsync(fs.readFileSync(path.join(DL, hoDl)));
+        const wb = await z.file('xl/workbook.xml').async('string');
+        rep('File từ chối vẫn giữ sheet veryHidden', wb.indexOf('veryHidden') >= 0 && !!z.file('xl/worksheets/sheet1.xml'), '');
+      } else rep('File từ chối vẫn giữ sheet veryHidden', false, 'no download');
+    }
+    await uncheck('#repair-del-hidden-sheets'); await uncheck('#repair-del-hidden-rows');
+
+    // ===== 9e. Merge: JSON → XLSX/CSV và XLSX/CSV → JSON =====
+    wipeDl();
+    await setTab('merge');
+    await ev(`document.getElementById('json-mode-btn').click()`);
+    await sleep(300);
+    await ev(`(function(){var t=document.getElementById('json-input');t.value=JSON.stringify([{sdt:'0901234567',zero:0,ten:'An',addr:{city:'Hanoi',zip:'70000'}}]);t.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+    await click('#json-to-xlsx');
+    const jxDl = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /-json\.xlsx$/.test(x)); return n || null; }, 15000);
+    rep('JSON → XLSX tải file', !!jxDl, jxDl);
+    if (jxDl) {
+      const z = await JSZip.loadAsync(fs.readFileSync(path.join(DL, jxDl)));
+      const sh = await z.file('xl/worksheets/sheet1.xml').async('string');
+      rep('JSON → XLSX: 0901234567 inlineStr + số 0 giữ <v>0</v> + khóa phẳng a.b',
+        /0901234567<\/t>/.test(sh) && sh.indexOf('t="inlineStr"') >= 0 && /<c r="B2"><v>0<\/v><\/c>/.test(sh) && sh.indexOf('addr.city') >= 0, sh.slice(0, 500));
+    }
+    await click('#json-to-csv');
+    const jcDl = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /-json\.csv$/.test(x)); return n || null; }, 10000);
+    rep('JSON → CSV tải file BOM', !!jcDl, jcDl);
+    if (jcDl) {
+      const b = fs.readFileSync(path.join(DL, jcDl));
+      rep('JSON → CSV BOM + header phẳng', b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF && b.toString('utf8').indexOf('addr.city') >= 0, '');
+    }
+    // CSV → JSON
+    wipeDl();
+    await ev(`(function(){var s=document.getElementById('json-direction');s.value='to-json';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await sleep(300);
+    await setFiles('#json-src-file', [path.join(FIX, 'csv-test.csv')]);
+    await waitFor(async () => (await text('#json-preview')).indexOf('bản ghi') >= 0, 15000);
+    const jPrev = await text('#json-preview');
+    rep('CSV → JSON preview bản ghi', /2 bản ghi/.test(jPrev), jPrev.slice(0, 150));
+    await click('#json-export');
+    const jjDl = await waitFor(() => { const n = fs.readdirSync(DL).find((x) => /\.json$/.test(x) && !/-json\./.test(x)); return n || null; }, 10000);
+    rep('CSV → JSON tải .json', !!jjDl, jjDl);
+    if (jjDl) {
+      const j = JSON.parse(fs.readFileSync(path.join(DL, jjDl), 'utf8'));
+      rep('CSV → JSON nội dung khớp dòng', Array.isArray(j) && j.length === 2 && j[0]['ghi chu'] === 'x' && /a; "b"/.test(j[0]['ten'] || ''), JSON.stringify(j).slice(0, 200));
+    }
 
     // ===== 10. preflightCheckZip =====
     const pf = await ev(`(async function(){
@@ -515,25 +730,22 @@ async function main() {
     rep('preflight: .rels target mồ côi bị bắt', (pf.rels.warnings || []).some((x) => /missing\.xml/.test(x)), JSON.stringify(pf.rels.warnings).slice(0, 300));
     rep('preflight: file sạch 0 cảnh báo', (pf.clean.warnings || []).length === 0 && (pf.clean.parseErrors || []).length === 0, JSON.stringify(pf.clean).slice(0, 300));
 
-    // ===== 11. Runtime: cache v16 + mobile + 0 lỗi =====
-    const cachesInfo = await ev(`(async function(){var k=await caches.keys();var o={keys:k};if(k.indexOf('tnhan-office-v16')>=0){var c=await caches.open('tnhan-office-v16');o.count=(await c.keys()).length;o.hasBatch=(await c.keys()).some(function(r){return r.url.indexOf('office-batch.js')>=0});o.hasTests=(await c.keys()).some(function(r){return r.url.indexOf('/tests/')>=0});}return o})()`);
-    rep('SW cache tnhan-office-v16 đủ 21 asset, có office-batch.js, không tests/', cachesInfo.keys && cachesInfo.keys.indexOf('tnhan-office-v16') >= 0 && cachesInfo.count === 21 && cachesInfo.hasBatch && !cachesInfo.hasTests, JSON.stringify(cachesInfo));
+    // ===== 11. Runtime: cache v17 + mobile + 0 lỗi =====
+    const cachesInfo = await ev(`(async function(){var k=await caches.keys();var o={keys:k};if(k.indexOf('tnhan-office-v17')>=0){var c=await caches.open('tnhan-office-v17');o.count=(await c.keys()).length;o.hasBatch=(await c.keys()).some(function(r){return r.url.indexOf('office-batch.js')>=0});o.hasTests=(await c.keys()).some(function(r){return r.url.indexOf('/tests/')>=0});}return o})()`);
+    rep('SW cache tnhan-office-v17 đủ 21 asset, có office-batch.js, không tests/', cachesInfo.keys && cachesInfo.keys.indexOf('tnhan-office-v17') >= 0 && cachesInfo.count === 21 && cachesInfo.hasBatch && !cachesInfo.hasTests, JSON.stringify(cachesInfo));
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     const widths = [];
     const tabIds = ['unlock', 'inspect', 'media', 'metadata', 'compress', 'vn', 'repair', 'sanitize', 'diff', 'merge', 'batch'];
     for (const t of tabIds) {
       await setTab(t); await sleep(150);
-      widths.push(await ev('document.documentElement.scrollWidth + "<=" + window.innerWidth'));
+      widths.push(t + ':' + (await ev('window.innerWidth')) + '/' + (await ev('document.documentElement.scrollWidth')));
+      if ((await ev('window.innerWidth')) !== 390) {
+        const wide = await ev(`(function(){var out=[];var all=document.querySelectorAll('body *');for(var i=0;i<all.length;i++){var e=all[i];if(e.scrollWidth>391){var cs=getComputedStyle(e);if(cs.overflowX==='visible'||cs.overflowX==='clip'){var r=e.getBoundingClientRect();out.push((e.id?'#'+e.id:e.tagName)+'.'+String(e.className&&e.className.baseVal===undefined?e.className:'').slice(0,26)+' sw='+e.scrollWidth+' cw='+e.clientWidth+' right='+Math.round(r.right));}}}return out.slice(-14).join(' | ')})()`);
+        console.log('VIEWPORT-DEBUG tab-' + t + ' :: ' + wide);
+      }
     }
-    rep('11 tab scrollWidth <= innerWidth @390×844', widths.every((w) => { const [a, b] = w.split('<='); return +a <= +b; }), widths.join(' '));
-    const iw = await ev('window.innerWidth');
-    if (iw !== 390) {
-      const wide = await ev(`(function(){var out=[];var all=document.querySelectorAll('body *');for(var i=0;i<all.length&&out.length<10;i++){var e=all[i];var r=e.getBoundingClientRect();if(r.right>392&&r.width>0)out.push((e.id?'#'+e.id:e.tagName)+'.'+String(e.className&&e.className.baseVal===undefined?e.className:'').slice(0,30)+' w='+Math.round(r.width)+' x='+Math.round(r.left));}return out.join(' | ')})()`);
-      console.log('VIEWPORT-DEBUG innerWidth=' + iw + ' :: ' + wide);
-    }
-    // Chrome mobile có thể shrink-to-fit mở rộng layout viewport khi nội dung
-    // thoáng rộng; điều kiện bắt buộc là scrollWidth <= innerWidth (đã kiểm ở trên).
-    rep('viewport mobile ghi nhận (có thể >390 do shrink-to-fit)', iw >= 390, iw + 'x' + (await ev('window.innerHeight')) + ' — scrollWidth=' + (await ev('document.documentElement.scrollWidth')));
+    const vpOk = widths.every((w) => { const m = w.match(/:(\d+)\/(\d+)$/); return m && +m[1] === 390 && +m[2] <= 390; });
+    rep('11 tab innerWidth===390 && scrollWidth<=390 @390×844 (có dữ liệu)', vpOk, widths.join(' '));
     rep('0 lỗi console/CSP/exception/network', errors.length === 0, errors.slice(0, 5).join(' || '));
   } finally {
     try { ws && ws.close(); } catch (_) {}

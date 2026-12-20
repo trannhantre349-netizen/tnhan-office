@@ -140,6 +140,116 @@
     for(var i=0;i<paths.length;i++){var xml=await textOf(zip,paths[i]);xml=xml.replace(/<(?:\w+:)?row\b[^>]*>/gi,function(tag){if(/\bhidden\s*=\s*(["'])(?:1|true)\1/i.test(tag)){rows++;return tag.replace(/\s+hidden\s*=\s*(["'])(?:1|true)\1/i,'');}return tag;}).replace(/<(?:\w+:)?col\b[^>]*>/gi,function(tag){if(/\bhidden\s*=\s*(["'])(?:1|true)\1/i.test(tag)){cols++;return tag.replace(/\s+hidden\s*=\s*(["'])(?:1|true)\1/i,'');}return tag;}).replace(/<(?:\w+:)?autoFilter\b[^>]*>[\s\S]*?<\/(?:\w+:)?autoFilter\s*>/gi,function(tag){return tag.replace(/<(?:\w+:)?filterColumn\b[^>]*(?:\/>|>[\s\S]*?<\/(?:\w+:)?filterColumn\s*>)/gi,function(){filters++;return '';});});if(!xmlOk(xml))throw new Error('XML sheet không hợp lệ: '+paths[i]);zip.file(paths[i],xml);}
     return {blob:await zip.generateAsync({type:'blob',mimeType:XML_MIME}),rows:rows,columns:cols,filters:filters};
   }
+  async function deleteHiddenExcelParts(source, options) {
+    options = options || {};
+    var zip = await loadZip(source), changed = [], report = { sheetsRemoved: 0, sheetsSkipped: 0, rowsRemoved: 0, rowsSkipped: 0, note: '' };
+    var wbPath = 'xl/workbook.xml', relsPath = 'xl/_rels/workbook.xml.rels';
+    var wbXml = await textOf(zip, wbPath), relsXml = await textOf(zip, relsPath);
+    if (!wbXml || !relsXml) {
+      report.note = 'Không phải workbook Excel — bỏ qua xóa phần ẩn.';
+      return { blob: await zip.generateAsync({ type: 'blob', mimeType: XML_MIME }), changed: changed, report: report };
+    }
+    var sheetTags = [], sm, sheetRe = /<(?:\w+:)?sheet\b[^>]*\/?>/gi;
+    while ((sm = sheetRe.exec(wbXml))) {
+      sheetTags.push({ tag: sm[0], pos: sm.index, ordinal: sheetTags.length, name: attr(sm[0], 'name') || '', state: (attr(sm[0], 'state') || 'visible').toLowerCase(), rid: attr(sm[0], 'r:id') || attr(sm[0], 'id') || '' });
+    }
+    var removedOrdinals = {}, removedCountBelow = function (idx) { var n = 0; for (var k in removedOrdinals) if (Number(k) < idx) n++; return n; };
+    if (options.deleteHiddenSheets) {
+      var hidden = sheetTags.filter(function (s) { return s.state !== 'visible'; });
+      var visibleLeft = sheetTags.length - hidden.length;
+      if (hidden.length && visibleLeft < 1) {
+        report.sheetsSkipped = hidden.length;
+        report.note = 'Bỏ qua xóa sheet ẩn: workbook cần còn ít nhất 1 sheet hiển thị.';
+      } else if (hidden.length) {
+        var relMap = Object.create(null), rmm, relRe = /<(?:\w+:)?Relationship\b[^>]*\/?>/gi;
+        while ((rmm = relRe.exec(relsXml))) relMap[attr(rmm[0], 'Id')] = rmm[0];
+        var relsOut = relsXml;
+        hidden.forEach(function (s) {
+          removedOrdinals[s.ordinal] = true;
+          var relTag = relMap[s.rid];
+          var target = relTag ? attr(relTag, 'Target') : '';
+          var sheetPath = target ? resolveRel('xl/workbook.xml', target) : '';
+          if (relTag) relsOut = relsOut.replace(relTag, '');
+          if (sheetPath && zip.file(sheetPath)) {
+            zip.remove(sheetPath);
+            var sRels = sheetPath.replace(/^(.*)\/([^/]+)$/, '$1/_rels/$2.rels');
+            if (zip.file(sRels)) zip.remove(sRels);
+            var types = '[Content_Types].xml', tXml = null;
+            report.sheetsRemoved++;
+            changed.push('Đã xóa sheet ẩn: ' + (s.name || sheetPath));
+            removedOrdinals['path:' + sheetPath] = true;
+          } else if (sheetPath) {
+            report.sheetsRemoved++;
+            changed.push('Đã gỡ tham chiếu sheet ẩn: ' + (s.name || s.rid));
+          } else {
+            report.sheetsSkipped++;
+          }
+        });
+        // gỡ thẻ <sheet> khỏi workbook.xml (duyệt ngược theo vị trí)
+        var wbOut = wbXml;
+        var toRemove = sheetTags.filter(function (s) { return removedOrdinals[s.ordinal]; }).sort(function (a, b) { return b.pos - a.pos; });
+        toRemove.forEach(function (s) { wbOut = wbOut.slice(0, s.pos) + wbOut.slice(s.pos + s.tag.length); });
+        // definedName: xóa mục localSheetId trỏ sheet bị xóa, dịch lại chỉ số các sheet sau
+        wbOut = wbOut.replace(/<(?:\w+:)?definedName\b[^>]*>[\s\S]*?<\/(?:\w+:)?definedName\s*>/gi, function (tag) {
+          var lm = /\blocalSheetId\s*=\s*(["'])(\d+)\1/i.exec(tag);
+          if (!lm) return tag;
+          var idx = Number(lm[2]);
+          if (removedOrdinals[idx]) return '';
+          var ni = idx - removedCountBelow(idx);
+          return ni === idx ? tag : tag.replace(lm[0], 'localSheetId="' + ni + '"');
+        });
+        if (!xmlOk(wbOut)) throw new Error('workbook.xml không hợp lệ sau khi xóa sheet ẩn.');
+        wbXml = wbOut;
+        if (relsOut !== relsXml) { relsXml = relsOut; if (!xmlOk(relsXml)) throw new Error('workbook.xml.rels không hợp lệ sau khi xóa sheet ẩn.'); }
+        zip.file(wbPath, wbXml); zip.file(relsPath, relsXml);
+        // gỡ Override Content Types cho sheet đã xóa
+        var typesXml = await textOf(zip, '[Content_Types].xml');
+        if (typesXml) {
+          var nextTypes = typesXml;
+          Object.keys(removedOrdinals).forEach(function (k) {
+            if (k.indexOf('path:') !== 0) return;
+            var p = k.slice(5);
+            nextTypes = nextTypes.replace(new RegExp('<(?:\\w+:)?Override\\b(?=[^>]*\\bPartName\\s*=\\s*(["\'])\\/' + p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\1)[^>]*\\/?\\s*>', 'gi'), '');
+          });
+          if (nextTypes !== typesXml) { zip.file('[Content_Types].xml', nextTypes); changed.push('Đã cập nhật [Content_Types].xml'); }
+        }
+        if (zip.file('xl/calcChain.xml')) { await removeCalcChain(zip); changed.push('Đã gỡ xl/calcChain.xml do thay đổi sheet'); }
+      }
+    }
+    if (options.deleteHiddenRows) {
+      var sheets = await worksheetPaths(zip);
+      for (var si = 0; si < sheets.length; si++) {
+        var sp = sheets[si].path, sx = await textOf(zip, sp);
+        if (!sx) continue;
+        var mergeRows = [];
+        sx.replace(/<(?:\w+:)?mergeCell\b[^>]*\bref\s*=\s*(["'])(.*?)\1[^>]*>/gi, function (m, _q, ref) {
+          var parts = String(ref).split(':');
+          var nums = [];
+          parts.forEach(function (p) { var r = /\d+/.exec(p); if (r) nums.push(Number(r[0])); });
+          if (nums.length >= 2) mergeRows.push({ r1: Math.min(nums[0], nums[1]), r2: Math.max(nums[0], nums[1]) });
+          return m;
+        });
+        var before = report.rowsRemoved + report.rowsSkipped;
+        var nextSx = sx.replace(/<(?:\w+:)?row\b[^>]*(?:\/>|>[\s\S]*?<\/(?:\w+:)?row\s*>)/gi, function (rowXml) {
+          var tagEnd = rowXml.indexOf('>'), rowTag = rowXml.slice(0, tagEnd + 1);
+          if (!/\bhidden\s*=\s*(["'])(?:1|true)\1/i.test(rowTag)) return rowXml;
+          var rowNum = Number(attr(rowTag, 'r')) || 0;
+          var inMerge = mergeRows.some(function (mr) { return rowNum >= mr.r1 && rowNum <= mr.r2; });
+          if (inMerge) { report.rowsSkipped++; return rowXml; }
+          report.rowsRemoved++;
+          return '';
+        });
+        if (report.rowsRemoved + report.rowsSkipped > before) {
+          if (!xmlOk(nextSx)) throw new Error('XML sheet không hợp lệ sau khi xóa dòng ẩn: ' + sp);
+          zip.file(sp, nextSx);
+          changed.push('Đã xử lý dòng ẩn trong ' + sheets[si].name);
+        }
+      }
+      if (report.rowsRemoved) changed.push('Đã xóa ' + report.rowsRemoved + ' dòng ẩn' + (report.rowsSkipped ? ', bỏ qua ' + report.rowsSkipped + ' dòng trong vùng gộp ô' : ''));
+    }
+    var blob = await zip.generateAsync({ type: 'blob', mimeType: XML_MIME });
+    return { blob: blob, changed: changed, report: report };
+  }
   async function scanExcelErrors(source) {
     var zip=await loadZip(source), sheets=await worksheetPaths(zip), errors=[], tokens=['#REF!','#DIV/0!','#VALUE!','#NAME?','#N/A','#NUM!','#NULL!'];
     for(var i=0;i<sheets.length;i++){var xml=await textOf(zip,sheets[i].path), re=/<(?:\w+:)?c\b[^>]*(?:\/>|>[\s\S]*?<\/(?:\w+:)?c\s*>)/gi,m;while((m=re.exec(xml))){var tag=m[0], head=tag.slice(0,tag.indexOf('>')), ref=attr(head,'r'), formula=((/<(?:\w+:)?f\b[^>]*>([\s\S]*?)<\/(?:\w+:)?f\s*>/i.exec(tag)||[])[1]||''), val=((/<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v\s*>/i.exec(tag)||[])[1]||''), kind=attr(head,'t')==='e'?tokens.find(function(t){return val.indexOf(t)>=0;})||'Lỗi ô':tokens.find(function(t){return val.indexOf(t)>=0||formula.indexOf(t)>=0;});if(kind)errors.push({sheet:sheets[i].name,cell:ref,type:kind,formula:decodeEntities(formula)});}}
@@ -336,5 +446,5 @@
     if (hasCore && typeof JSZip !== 'undefined') { var zip = new JSZip(); entries.forEach(function (e) { zip.file(e.name, e.data); }); zipBlob = await zip.generateAsync({ type: 'blob', mimeType: XML_MIME }); }
     return { entries: entries, textEntries: textEntries, text: textEntries.join('\n\n'), zipBlob: zipBlob, recoverablePackage: !!zipBlob };
   }
-  return { analyzeBloat: analyzeBloat, trimExcelBloat: trimExcelBloat, dedupeExcelStyles: dedupeExcelStyles, unhideExcelRowsCols: unhideExcelRowsCols, scanExcelErrors: scanExcelErrors, cleanExcelRules:cleanExcelRules,freezeExcelValues:freezeExcelValues, normalizePrint: normalizePrint, diagnoseOffice: diagnoseOffice, repairOffice: repairOffice, salvageCorruptZip: salvageCorruptZip, listSheets: listSheets, xmlOk: xmlOk, colNumber: colNumber, colName: colName };
+  return { analyzeBloat: analyzeBloat, trimExcelBloat: trimExcelBloat, dedupeExcelStyles: dedupeExcelStyles, unhideExcelRowsCols: unhideExcelRowsCols, deleteHiddenExcelParts: deleteHiddenExcelParts, scanExcelErrors: scanExcelErrors, cleanExcelRules:cleanExcelRules,freezeExcelValues:freezeExcelValues, normalizePrint: normalizePrint, diagnoseOffice: diagnoseOffice, repairOffice: repairOffice, salvageCorruptZip: salvageCorruptZip, listSheets: listSheets, xmlOk: xmlOk, colNumber: colNumber, colName: colName };
 }));
