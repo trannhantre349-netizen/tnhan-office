@@ -28,6 +28,7 @@
     <nav class="header-nav" aria-label="Công cụ khác trong hệ sinh thái">
       <a class="nav-link" href="https://trannhantre349-netizen.github.io/tnhan-rescue/" target="_blank" rel="noopener noreferrer">TNhan Rescue</a>
       <a class="nav-link" href="https://trannhantre349-netizen.github.io/tnhan-pdf/" target="_blank" rel="noopener noreferrer">TNhan PDF</a>
+      <button id="guide-open" class="nav-link guide-open-btn" type="button">Hướng dẫn</button>
     </nav>
     <button id="theme-toggle" class="icon-btn" type="button" aria-label="Đổi giao diện sáng tối">
       <span id="theme-label" class="icon-btn-text">Tự động</span>
@@ -264,6 +265,14 @@
       <p id="batch-summary" class="alert alert-ok is-hidden" role="status"></p>
     </section>
   </div>
+  <details class="tool-guide">
+    <summary><span class="tool-guide-tag">Lưu ý sao lưu</span> Hướng dẫn nhanh</summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> file báo “chỉ đọc / được bảo vệ”, cần gỡ khóa chỉnh sửa hoặc hiện sheet đang ẩn.</p>
+      <p><strong>Thao tác:</strong> kéo file vào khung chọn → xem danh sách “Khóa chỉnh sửa tìm thấy” → tick khóa muốn gỡ → bấm “Gỡ khóa đã chọn &amp; tải file”. File đặt mật khẩu mở thì nhập đúng mật khẩu ở mục riêng; cần xử lý nhiều file thì chuyển sang chế độ “Hàng loạt (.zip)”.</p>
+      <p><strong>Lưu ý:</strong> chỉ dùng trên file bạn có quyền quản lý. Gỡ khóa chỉnh sửa không phá được mật khẩu mở — muốn mở file đó phải nhập đúng mật khẩu gốc. Sheet “siêu ẩn” (veryHidden) chỉ nên bật khi chắc chắn vì biểu mẫu thường giấu bảng tra/công thức nền.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-inspect" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-inspect-btn">
@@ -341,6 +350,14 @@
         </div>
       </div>
     </section>
+  <details class="tool-guide">
+    <summary>Hướng dẫn nhanh</summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> file Office nặng, mở chậm hoặc nghi có dữ liệu phình — muốn biết chính xác phần nào chiếm chỗ trước khi xử lý.</p>
+      <p><strong>Thao tác:</strong> chọn file → đọc “Nhóm thành phần”, “Top 15 entry nặng nhất” và “Gợi ý”. Mục “Liên kết workbook ngoài &amp; Power Query” liệt kê externalLinks, connections, queryTables, DataMashup và công thức tham chiếu [1]... — có thể xuất CSV hoặc tick “Gỡ External Links &amp; Connections” để xuất bản đã dọn.</p>
+      <p><strong>Lưu ý:</strong> mặc định chỉ đọc/phân tích, không đổi file gốc. Nếu gỡ liên kết ngoài mà còn công thức [1]... chưa chốt giá trị tĩnh, Excel có thể báo #REF! khi tính lại — nên chốt giá trị trước.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-media" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-media-btn">
@@ -375,6 +392,14 @@
 
       <p id="media-summary" class="alert alert-ok is-hidden" role="status"></p>
     </section>
+  <details class="tool-guide">
+    <summary>Hướng dẫn nhanh <span class="tool-guide-tag">Chỉ đọc</span></summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> cần lấy ảnh gốc nhúng trong Word/PowerPoint/Excel ra dùng lại hoặc kiểm tra nội dung ảnh.</p>
+      <p><strong>Thao tác:</strong> chọn file .docx/.pptx/.xlsx → xem bảng danh sách ảnh (tên, định dạng, dung lượng) → bấm “Tải toàn bộ media (.zip)” để tải một file .zip chứa đủ ảnh gốc.</p>
+      <p><strong>Lưu ý:</strong> công cụ chỉ đọc và đóng gói ảnh, hoàn toàn không thay đổi file gốc.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-metadata" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-metadata-btn">
@@ -425,6 +450,14 @@
         <p id="metadata-summary" class="alert alert-ok is-hidden" role="status"></p>
       </div>
     </section>
+  <details class="tool-guide">
+    <summary>Hướng dẫn nhanh</summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> cần xóa thông tin tác giả, tiêu đề, ngày tạo/sửa trong thuộc tính file trước khi chia sẻ tài liệu.</p>
+      <p><strong>Thao tác:</strong> chọn file → xem danh sách trường metadata trong docProps/ → tick đúng trường muốn gỡ → chạy và tải file mới.</p>
+      <p><strong>Lưu ý:</strong> chỉ gỡ các trường bạn chọn trên chuỗi XML gốc; giữ nguyên cấu trúc file, nội dung, công thức và macro. Kiểm tra lại file đầu ra trên Office thật trước khi gửi.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-compress" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-compress-btn">
@@ -510,6 +543,14 @@
 
       <p id="compress-summary" class="alert alert-ok is-hidden" role="status"></p>
     </section>
+  <details class="tool-guide">
+    <summary><span class="tool-guide-tag">Cảnh báo</span> Hướng dẫn nhanh</summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> file Excel/Word/PowerPoint nặng chủ yếu do ảnh nhúng (ảnh scan, ảnh chụp) cần giảm dung lượng để gửi qua email hoặc lưu trữ.</p>
+      <p><strong>Thao tác:</strong> chọn file → xem danh sách ảnh trong media/ kèm dung lượng từng ảnh → chỉnh mức nén nếu có → chạy nén → tải file nhẹ hơn.</p>
+      <p><strong>Lưu ý:</strong> mặc định giữ nguyên định dạng và đường dẫn ảnh để Office luôn mở bình thường, chỉ thay ảnh khi dung lượng thực sự nhỏ hơn. Nén mạnh có thể giảm chất lượng ảnh — nên giữ bản sao gốc.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-vn" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-vn-btn">
@@ -536,6 +577,14 @@
       <div id="vn-preview" class="breakdown"></div>
       <div class="actions"><button id="vn-convert" class="btn btn-primary" type="button" disabled>Xem trước chuyển mã</button><button id="vn-export" class="btn btn-ghost" type="button" disabled>Xuất Unicode</button><button id="vn-normalize-run" class="btn btn-ghost" type="button" disabled>Chuẩn hóa Unicode</button><button id="vn-font-run" class="btn btn-ghost" type="button" disabled>Đổi font đã chọn</button><button id="vn-reset" class="btn btn-ghost" type="button">Làm mới</button></div>
     </section>
+  <details class="tool-guide">
+    <summary>Hướng dẫn nhanh <span class="tool-guide-tag">Kiểm lại sau chuyển</span></summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> tài liệu cũ dùng font VNI-Times / TCVN3 (bảng mã ABC) bị lỗi dấu tiếng Việt khi mở trên máy khác.</p>
+      <p><strong>Thao tác:</strong> chọn file → xem trước kết quả chuyển → chọn chế độ “theo font” (tự nhận vùng dùng font cũ) hoặc “bảng mã” (VNI-Windows / TCVN3) → xuất file Unicode.</p>
+      <p><strong>Lưu ý:</strong> chế độ bảng mã có thể đổi nhầm dấu câu hoặc ký hiệu trong đoạn đã là Unicode — nên xem trước kỹ. Sau khi chuyển, kiểm tra lại các ký tự Symbol và vài đoạn văn bản có dấu trên Word/Excel thật.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-repair" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-repair-btn">
@@ -601,6 +650,14 @@
       </section>
       <div id="repair-preflight" class="breakdown is-hidden" aria-live="polite"></div>
     </section>
+  <details class="tool-guide">
+    <summary><span class="tool-guide-tag">Lưu ý sao lưu</span> Hướng dẫn nhanh</summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> file Excel phình to, có sheet/dòng ẩn thừa; cần chuẩn hóa khổ giấy khi in; hoặc file bị lỗi không mở được cần cấp cứu.</p>
+      <p><strong>Thao tác:</strong> chọn file → chọn nhóm xử lý phù hợp: “Dọn phình Excel” (kèm tùy chọn xóa sheet/dòng ẩn, chốt lỗi công thức), “Chuẩn hóa In ấn” (khổ A4, hướng, lề), hoặc “Cấp cứu file lỗi” (quét XML/Relationship và sửa nhẹ) → chạy → tải file mới.</p>
+      <p><strong>Lưu ý:</strong> xóa sheet/dòng ẩn có thể làm công thức tham chiếu trả về #REF! và ảnh hưởng sheet đang chọn — nên giữ bản sao gốc. Nếu Office báo lỗi do Add-in, thử mở bằng <code>excel /safe</code> hoặc <code>winword /safe</code>. File có chữ ký số trong <code>_xmlsignatures/</code> sau khi sửa sẽ mất hiệu lực chữ ký.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-sanitize" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-sanitize-btn">
@@ -684,6 +741,14 @@
       <button id="sanitize-download" class="btn btn-primary is-hidden" type="button">Tải file đã dọn</button>
       <div id="sanitize-preflight" class="breakdown is-hidden" aria-live="polite"></div>
     </section>
+  <details class="tool-guide">
+    <summary><span class="tool-guide-tag">Cảnh báo</span> Hướng dẫn nhanh</summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> trước khi gửi tài liệu ra ngoài — cần kiểm tra và dọn macro, liên kết ngoài, cờ Mark as Final, slide ẩn, dữ liệu nhạy cảm (PII), watermark, comments/track changes.</p>
+      <p><strong>Thao tác:</strong> chọn file → công cụ tự liệt kê các nhóm rủi ro phát hiện được → đọc kỹ từng mục, tick những gì muốn xử lý → chạy “Gửi an toàn” → tải file đã dọn.</p>
+      <p><strong>Lưu ý:</strong> ẩn danh PII sửa sharedStrings nên áp dụng cho mọi ô dùng chung chuỗi đó — kiểm tra kỹ kết quả. Trích comments/track changes chỉ đọc để xuất bảng/CSV/Markdown. File có chữ ký số trong <code>_xmlsignatures/</code> sẽ mất hiệu lực sau khi sửa — cân nhắc trước khi gửi.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-diff" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-diff-btn">
@@ -721,6 +786,14 @@
         <button id="diff-more" class="btn btn-ghost is-hidden" type="button">Xem thêm</button>
       </section>
     </section>
+  <details class="tool-guide">
+    <summary>Hướng dẫn nhanh <span class="tool-guide-tag">Chỉ đọc</span></summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> cần xem hai phiên bản file Excel hoặc Word khác nhau ở đâu (ai sửa gì, thêm/bớt nội dung nào).</p>
+      <p><strong>Thao tác:</strong> chọn “Bản gốc (v1)” và “Bản mới (v2)” → chạy so sánh → xem bảng khác biệt từng phần.</p>
+      <p><strong>Lưu ý:</strong> công cụ chỉ đọc và hiển thị khác biệt, không thay đổi hay tạo file mới — hai file gốc giữ nguyên.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-merge" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-merge-btn">
@@ -788,6 +861,14 @@
         <p id="json-error" class="alert alert-error is-hidden" role="alert"></p>
       </section>
     </section>
+  <details class="tool-guide">
+    <summary>Hướng dẫn nhanh</summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> gộp nhiều file Excel thành một bảng; xuất sheet ra CSV/JSON; tách sheet Excel hoặc trích chữ từ Word/PowerPoint; tách .docx theo Heading/ngắt trang; cứu file CSV lỗi bảng mã; chuyển đổi JSON ↔ CSV/Excel.</p>
+      <p><strong>Thao tác:</strong> chọn chế độ ở hàng nút trên cùng (Gộp nhiều Excel / Xuất CSV-JSON / Tách Excel &amp; Trích chữ / Cứu CSV / JSON ↔ CSV-Excel) → nạp file theo hướng dẫn trong khung → chỉnh tùy chọn → chạy và tải kết quả.</p>
+      <p><strong>Lưu ý:</strong> file gộp chỉ giữ dữ liệu giá trị, không giữ công thức và định dạng màu gốc. Tách .docx chỉ lấy nội dung văn bản sạch (heading, đoạn, danh sách, bảng đơn giản), không giữ bố cục/style Word phức tạp — phù hợp để đọc/gửi nhanh.</p>
+    </div>
+  </details>
   </div>
 
   <div id="tab-batch" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-batch-btn">
@@ -842,12 +923,80 @@
         <button id="batch-download-audit-html" class="btn btn-ghost is-hidden" type="button">Xuất báo cáo HTML (in PDF)</button>
       </div>
     </section>
+  <details class="tool-guide">
+    <summary><span class="tool-guide-tag">Lưu ý sao lưu</span> Hướng dẫn nhanh</summary>
+    <div class="tool-guide-body">
+      <p><strong>Dùng khi:</strong> cần tìm &amp; thay thế một chuỗi trên nhiều file Office cùng lúc, hoặc kiểm toán một lô file (macro, liên kết ngoài, chữ ký số, sheet ẩn, lỗi công thức, metadata) rồi xuất báo cáo.</p>
+      <p><strong>Thao tác:</strong> nạp nhiều file vào hàng đợi → chọn chế độ “Tìm &amp; Thay thế” (thêm tối đa 20 cặp từ/đến) hoặc “Quét kiểm toán (Audit)” → bấm “Bắt đầu” → chờ xử lý tuần tự → tải .zip kết quả, log CSV hoặc báo cáo HTML.</p>
+      <p><strong>Lưu ý:</strong> mặc định không thay thế bên trong công thức &lt;f&gt; của Excel; sửa sharedStrings áp dụng cho mọi ô dùng chung chuỗi đó. File lỗi chỉ ghi log, không làm đứt cả đợt — nhưng hãy giữ bản sao gốc của cả lô trước khi chạy.</p>
+    </div>
+  </details>
   </div>
 </main>
 
 <footer class="site-footer">
   <p>TNhan Gỡ Khóa Sửa Office — xử lý cục bộ tài liệu OOXML (.xlsx, .xlsm, .docx, .docm, .pptx, .pptm) do bạn quản lý. Tính năng khôi phục mật khẩu chỉ kiểm tra danh sách gợi ý do bạn cung cấp; gỡ mật khẩu mở file cần nhập đúng mật khẩu gốc. Không hỗ trợ định dạng cũ .xls/.doc/.ppt.</p>
 </footer>
+
+<dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-dialog-title">
+  <div class="guide-dialog-head">
+    <h2 id="guide-dialog-title" class="card-title">Hướng dẫn sử dụng</h2>
+    <button id="guide-close" class="icon-btn" type="button" aria-label="Đóng hướng dẫn">✕</button>
+  </div>
+
+  <section class="guide-section" aria-labelledby="guide-commit">
+    <h3 id="guide-commit" class="sub-title">Cam kết xử lý cục bộ</h3>
+    <p class="note">Mọi file bạn chọn được đọc và xử lý ngay trong trình duyệt của bạn — không tải lên máy chủ, không gửi qua mạng. Sau lần đầu mở trang, công cụ dùng được cả khi ngoại tuyến (offline).</p>
+  </section>
+
+  <section class="guide-section" aria-labelledby="guide-flow">
+    <h3 id="guide-flow" class="sub-title">Quy trình an toàn 3 bước</h3>
+    <ol class="guide-steps">
+      <li><strong>Sao lưu bản gốc</strong> — luôn giữ một bản sao chưa xử lý trước khi chạy bất kỳ công cụ nào.</li>
+      <li><strong>Xử lý &amp; xem báo cáo kiểm định</strong> — chạy công cụ phù hợp, đọc kỹ cảnh báo và số liệu trước khi tải file kết quả.</li>
+      <li><strong>Mở kiểm trên Office thật</strong> — mở file đầu ra bằng Excel/Word/PowerPoint desktop để chắc chắn nội dung và bố cục ổn trước khi dùng hoặc gửi đi.</li>
+    </ol>
+  </section>
+
+  <section class="guide-section" aria-labelledby="guide-pick">
+    <h3 id="guide-pick" class="sub-title">Chọn nhanh theo tình huống</h3>
+    <div class="guide-table-wrap">
+      <table class="guide-table">
+        <thead><tr><th scope="col">Triệu chứng / nhu cầu</th><th scope="col">Nên dùng</th></tr></thead>
+        <tbody>
+          <tr><td>File báo lỗi font VNI-Times / TCVN3, chữ bị lỗi dấu</td><td>Chuyển mã TV</td></tr>
+          <tr><td>File Excel nặng, mở chậm, nghi có dữ liệu phình</td><td>Soi dung lượng → Sửa lỗi &amp; In ấn (Dọn phình)</td></tr>
+          <tr><td>Lộ dữ liệu ẩn: comments, track changes, sheet ẩn, macro</td><td>Gửi an toàn</td></tr>
+          <tr><td>Kẹt mật khẩu sửa đổi / chỉ đọc, cần chỉnh sửa file</td><td>Gỡ khóa &amp; Sheet ẩn</td></tr>
+          <tr><td>Nghi có liên kết workbook ngoài, Power Query, DataMashup</td><td>Soi dung lượng (mục Liên kết ngoài) → Gửi an toàn</td></tr>
+          <tr><td>Cần lấy ảnh gốc nhúng trong tài liệu</td><td>Trích xuất ảnh</td></tr>
+          <tr><td>Cần tách .docx thành nhiều phần Markdown/HTML sạch</td><td>Gộp &amp; Xuất dữ liệu → Tách Excel &amp; Trích chữ</td></tr>
+          <tr><td>Đổi hàng loạt đường dẫn mạng UNC / URL trong file</td><td>Gửi an toàn (đổi .rels) hoặc Hàng loạt</td></tr>
+          <tr><td>Kiểm toán một lô file trong .zip, tìm &amp; thay thế nhiều file</td><td>Hàng loạt</td></tr>
+          <tr><td>Cần so sánh 2 phiên bản file</td><td>So sánh (Diff)</td></tr>
+          <tr><td>File không mở được / in sai khổ giấy / cần cứu CSV</td><td>Sửa lỗi &amp; In ấn · Gộp &amp; Xuất dữ liệu → Cứu CSV</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="guide-section" aria-labelledby="guide-index">
+    <h3 id="guide-index" class="sub-title">Danh mục 11 công cụ</h3>
+    <ul class="guide-index">
+      <li><button class="guide-link" type="button" data-goto="unlock">Gỡ khóa &amp; Sheet ẩn</button> — gỡ khóa chỉnh sửa, hiện sheet ẩn, khôi phục/gỡ mật khẩu mở.</li>
+      <li><button class="guide-link" type="button" data-goto="inspect">Soi dung lượng</button> — phân tích file nặng ở đâu + rà liên kết ngoài/Power Query.</li>
+      <li><button class="guide-link" type="button" data-goto="media">Trích xuất ảnh</button> — liệt kê và tải ảnh gốc thành .zip.</li>
+      <li><button class="guide-link" type="button" data-goto="metadata">Xóa Metadata</button> — liệt kê và gỡ trường tác giả/ngày tháng đã chọn.</li>
+      <li><button class="guide-link" type="button" data-goto="compress">Nén ảnh</button> — nén ảnh nhúng ngay trong RAM.</li>
+      <li><button class="guide-link" type="button" data-goto="vn">Chuyển mã TV</button> — VNI-Windows / TCVN3 sang Unicode.</li>
+      <li><button class="guide-link" type="button" data-goto="repair">Sửa lỗi &amp; In ấn</button> — dọn phình, xóa dữ liệu ẩn, chuẩn hóa in, cấp cứu file lỗi.</li>
+      <li><button class="guide-link" type="button" data-goto="sanitize">Gửi an toàn</button> — gỡ macro/liên kết ngoài/PII/comments/watermark… trước khi chia sẻ.</li>
+      <li><button class="guide-link" type="button" data-goto="diff">So sánh (Diff)</button> — so sánh 2 file Excel/Word.</li>
+      <li><button class="guide-link" type="button" data-goto="merge">Gộp &amp; Xuất dữ liệu</button> — gộp Excel, xuất CSV/JSON, tách &amp; trích chữ, cứu CSV, JSON ↔ bảng.</li>
+      <li><button class="guide-link" type="button" data-goto="batch">Hàng loạt</button> — tìm &amp; thay thế và kiểm toán một lô file.</li>
+    </ul>
+  </section>
+</dialog>
 
 <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
 

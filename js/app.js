@@ -217,7 +217,10 @@
     tabMergeBtn: document.getElementById('tab-merge-btn'),
     tabMerge: document.getElementById('tab-merge'),
     tabBatchBtn: document.getElementById('tab-batch-btn'),
-    tabBatch: document.getElementById('tab-batch')
+    tabBatch: document.getElementById('tab-batch'),
+    guideOpen: document.getElementById('guide-open'),
+    guideDialog: document.getElementById('guide-dialog'),
+    guideClose: document.getElementById('guide-close')
   };
 
   var sanitizeDom = {};
@@ -4011,6 +4014,34 @@
     if (dom.tabDiffBtn) dom.tabDiffBtn.addEventListener('click', function () { setTab('diff'); });
     if (dom.tabMergeBtn) dom.tabMergeBtn.addEventListener('click', function () { setTab('merge'); });
     if (dom.tabBatchBtn) dom.tabBatchBtn.addEventListener('click', function () { setTab('batch'); });
+
+    if (dom.guideOpen) dom.guideOpen.addEventListener('click', function () {
+      if (!dom.guideDialog) return;
+      if (typeof dom.guideDialog.showModal === 'function' && !dom.guideDialog.open) dom.guideDialog.showModal();
+      else dom.guideDialog.setAttribute('open', '');
+    });
+    if (dom.guideClose) dom.guideClose.addEventListener('click', function () {
+      if (dom.guideDialog && dom.guideDialog.open) dom.guideDialog.close();
+      else if (dom.guideDialog) dom.guideDialog.removeAttribute('open');
+    });
+    if (dom.guideDialog) {
+      dom.guideDialog.addEventListener('click', function (event) {
+        if (event.target === dom.guideDialog) {
+          if (dom.guideDialog.open) dom.guideDialog.close();
+          else dom.guideDialog.removeAttribute('open');
+          return;
+        }
+        var link = event.target && event.target.closest ? event.target.closest('.guide-link') : null;
+        if (link && dom.guideDialog.contains(link)) {
+          var target = link.getAttribute('data-goto');
+          if (target) {
+            if (dom.guideDialog.open) dom.guideDialog.close();
+            else dom.guideDialog.removeAttribute('open');
+            setTab(target);
+          }
+        }
+      });
+    }
 
     if (dom.toInspectBtn) dom.toInspectBtn.addEventListener('click', function () {
       if (!state.buffer || !Inspect) return;

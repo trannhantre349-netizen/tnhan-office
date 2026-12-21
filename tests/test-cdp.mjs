@@ -832,9 +832,46 @@ async function main() {
     rep('preflight: .rels target mồ côi bị bắt', (pf.rels.warnings || []).some((x) => /missing\.xml/.test(x)), JSON.stringify(pf.rels.warnings).slice(0, 300));
     rep('preflight: file sạch 0 cảnh báo', (pf.clean.warnings || []).length === 0 && (pf.clean.parseErrors || []).length === 0, JSON.stringify(pf.clean).slice(0, 300));
 
-    // ===== 11. Runtime: cache v18 + mobile + 0 lỗi =====
-    const cachesInfo = await ev(`(async function(){var k=await caches.keys();var o={keys:k};if(k.indexOf('tnhan-office-v18')>=0){var c=await caches.open('tnhan-office-v18');o.count=(await c.keys()).length;o.hasBatch=(await c.keys()).some(function(r){return r.url.indexOf('office-batch.js')>=0});o.hasTests=(await c.keys()).some(function(r){return r.url.indexOf('/tests/')>=0});}return o})()`);
-    rep('SW cache tnhan-office-v18 đủ 21 asset, có office-batch.js, không tests/', cachesInfo.keys && cachesInfo.keys.indexOf('tnhan-office-v18') >= 0 && cachesInfo.count === 21 && cachesInfo.hasBatch && !cachesInfo.hasTests, JSON.stringify(cachesInfo));
+    // ===== 10b. Hướng dẫn nhanh dưới 11 tab + dialog Hướng dẫn =====
+    const guideCount = await ev(`(function(){var ds=document.querySelectorAll('details.tool-guide');var inPanel=0,bodies=0;ds.forEach(function(d){if(d.closest('.tab-panel'))inPanel++;if(d.querySelector('summary')&&d.querySelector('.tool-guide-body'))bodies++;});return {total:ds.length,inPanel:inPanel,bodies:bodies}})()`);
+    rep('11 details.tool-guide trong đủ 11 panel, đủ summary+body', guideCount.total === 11 && guideCount.inPanel === 11 && guideCount.bodies === 11, JSON.stringify(guideCount));
+
+    await ev(`document.getElementById('guide-open').click()`);
+    await sleep(300);
+    const dlgState = await ev(`(function(){var d=document.getElementById('guide-dialog');return d?{open:d.open===true||d.hasAttribute('open'),links:document.querySelectorAll('#guide-dialog .guide-link').length,table:!!document.querySelector('#guide-dialog .guide-table'),steps:document.querySelectorAll('#guide-dialog .guide-steps li').length}:null})()`);
+    rep('Nút Hướng dẫn mở dialog, danh mục 11 tab + bảng chọn nhanh + 3 bước', dlgState && dlgState.open && dlgState.links === 11 && dlgState.table && dlgState.steps === 3, JSON.stringify(dlgState));
+
+    await ev(`(function(){var b=document.querySelector('#guide-dialog .guide-link[data-goto="sanitize"]');b.click();return true})()`);
+    await sleep(250);
+    const afterJump = await ev(`(function(){var d=document.getElementById('guide-dialog');var p=document.getElementById('tab-sanitize');return {dlgClosed:!(d.open===true||d.hasAttribute('open')),tabShown:!p.classList.contains('is-hidden')}})()`);
+    rep('Bấm mục danh mục → đóng dialog + nhảy đúng tab Sanitize', afterJump.dlgClosed && afterJump.tabShown, JSON.stringify(afterJump));
+
+    await ev(`document.getElementById('guide-open').click()`);
+    await sleep(250);
+    const escClosed = await ev(`(function(){return document.getElementById('guide-dialog').open===true||document.getElementById('guide-dialog').hasAttribute('open')})()`);
+    if (escClosed) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await sleep(250);
+    }
+    rep('Phím Esc đóng dialog Hướng dẫn', !(await ev(`document.getElementById('guide-dialog').open===true||document.getElementById('guide-dialog').hasAttribute('open')`)), '');
+
+    // viewport khi bung details + khi mở dialog
+    await setTab('unlock'); await sleep(150);
+    await ev(`(function(){var d=document.querySelector('#tab-unlock details.tool-guide');if(d)d.open=true;return true})()`);
+    await sleep(150);
+    const wDetails = await ev(`window.innerWidth+'/'+document.documentElement.scrollWidth`);
+    rep('390px không tràn khi bung tool-guide', /390\/39[0-9]/.test(wDetails) && parseInt(wDetails.split('/')[1], 10) <= 390, wDetails);
+    await ev(`document.getElementById('guide-open').click()`);
+    await sleep(300);
+    const wDlg = await ev(`window.innerWidth+'/'+document.documentElement.scrollWidth`);
+    rep('390px không tràn khi mở dialog Hướng dẫn', parseInt(wDlg.split('/')[0], 10) === 390 && parseInt(wDlg.split('/')[1], 10) <= 390, wDlg);
+    await ev(`(function(){var d=document.getElementById('guide-dialog');if(d.open)d.close();else d.removeAttribute('open');return true})()`);
+    await setTab('unlock'); await sleep(120);
+
+    // ===== 11. Runtime: cache v19 + mobile + 0 lỗi =====
+    const cachesInfo = await ev(`(async function(){var k=await caches.keys();var o={keys:k};if(k.indexOf('tnhan-office-v19')>=0){var c=await caches.open('tnhan-office-v19');o.count=(await c.keys()).length;o.hasBatch=(await c.keys()).some(function(r){return r.url.indexOf('office-batch.js')>=0});o.hasTests=(await c.keys()).some(function(r){return r.url.indexOf('/tests/')>=0});}return o})()`);
+    rep('SW cache tnhan-office-v19 đủ 21 asset, có office-batch.js, không tests/', cachesInfo.keys && cachesInfo.keys.indexOf('tnhan-office-v19') >= 0 && cachesInfo.count === 21 && cachesInfo.hasBatch && !cachesInfo.hasTests, JSON.stringify(cachesInfo));
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     const widths = [];
     const tabIds = ['unlock', 'inspect', 'media', 'metadata', 'compress', 'vn', 'repair', 'sanitize', 'diff', 'merge', 'batch'];
