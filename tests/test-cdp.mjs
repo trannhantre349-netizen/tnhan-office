@@ -869,9 +869,9 @@ async function main() {
     await ev(`(function(){var d=document.getElementById('guide-dialog');if(d.open)d.close();else d.removeAttribute('open');return true})()`);
     await setTab('unlock'); await sleep(120);
 
-    // ===== 11. Runtime: cache v19 + mobile + 0 lỗi =====
-    const cachesInfo = await ev(`(async function(){var k=await caches.keys();var o={keys:k};if(k.indexOf('tnhan-office-v19')>=0){var c=await caches.open('tnhan-office-v19');o.count=(await c.keys()).length;o.hasBatch=(await c.keys()).some(function(r){return r.url.indexOf('office-batch.js')>=0});o.hasTests=(await c.keys()).some(function(r){return r.url.indexOf('/tests/')>=0});}return o})()`);
-    rep('SW cache tnhan-office-v19 đủ 21 asset, có office-batch.js, không tests/', cachesInfo.keys && cachesInfo.keys.indexOf('tnhan-office-v19') >= 0 && cachesInfo.count === 21 && cachesInfo.hasBatch && !cachesInfo.hasTests, JSON.stringify(cachesInfo));
+    // ===== 11. Runtime: cache v20 + mobile + 0 lỗi =====
+    const cachesInfo = await ev(`(async function(){var k=await caches.keys();var o={keys:k};if(k.indexOf('tnhan-office-v20')>=0){var c=await caches.open('tnhan-office-v20');o.count=(await c.keys()).length;o.hasBatch=(await c.keys()).some(function(r){return r.url.indexOf('office-batch.js')>=0});o.hasTests=(await c.keys()).some(function(r){return r.url.indexOf('/tests/')>=0});}return o})()`);
+    rep('SW cache tnhan-office-v20 đủ 21 asset, có office-batch.js, không tests/', cachesInfo.keys && cachesInfo.keys.indexOf('tnhan-office-v20') >= 0 && cachesInfo.count === 21 && cachesInfo.hasBatch && !cachesInfo.hasTests, JSON.stringify(cachesInfo));
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     const widths = [];
     const tabIds = ['unlock', 'inspect', 'media', 'metadata', 'compress', 'vn', 'repair', 'sanitize', 'diff', 'merge', 'batch'];

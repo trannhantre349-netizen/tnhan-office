@@ -1,7 +1,7 @@
 /* service-worker.js — cache offline cho TNhan Gỡ Khóa Sửa Office.
    Mọi đường dẫn đều tương đối (./) để chạy đúng trên GitHub Pages ở subpath. */
 
-const CACHE = 'tnhan-office-v19';
+const CACHE = 'tnhan-office-v20';
 
 const ASSETS = [
   './',
@@ -47,7 +47,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
-  if (request.method !== 'GET') return;
+  if (request.method !== 'GET' || !request.url.startsWith('http')) return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
